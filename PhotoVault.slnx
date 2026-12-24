@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PhotoVault/PhotoVault.csproj" />
+  <Project Path="Verification/Verification.csproj" />
+</Solution>
