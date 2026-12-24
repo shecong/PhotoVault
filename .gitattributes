@@ -1,0 +1,2 @@
+/PhotoVault/Assets/ChineseCLIP/model_quantized.onnx filter=lfs diff=lfs merge=lfs -text
+/PhotoVault/Assets/ChineseCLIP/vocab.txt -text
