@@ -84,7 +84,7 @@ sealed partial class VideoPreview
             save.Enabled = true;
             engine ??= await Task.Run(() =>
             {
-                Core.Initialize();
+                RuntimeAssets.InitializeVideo();
                 return new LibVLC("--avi-index=2", "--no-video-title-show", "--no-metadata-network-access",
                     "--no-sub-autodetect-file", "--no-snapshot-preview");
             }, ct);

@@ -65,7 +65,7 @@ sealed class LocalMediaProbe : IDisposable
     {
         if (engine == null)
         {
-            Core.Initialize();
+            RuntimeAssets.InitializeVideo();
             engine = new LibVLC("--quiet", "--no-audio", "--vout=dummy", "--no-interact",
                 "--no-metadata-network-access", "--no-sub-autodetect-file", "--avi-index=2", "--avcodec-threads=1");
         }

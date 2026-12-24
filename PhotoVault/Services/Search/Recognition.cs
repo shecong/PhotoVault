@@ -23,7 +23,7 @@ sealed class Recognition : IDisposable
 
     public Recognition()
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, "Models");
+        var dir = Path.Combine(RuntimeAssets.DirectoryPath, "Models");
         int i = 0;
         foreach (string word in File.ReadLines(Path.Combine(dir, "vocab.txt"))) vocab.TryAdd(word, i++);
         using var options = new SessionOptions { IntraOpNumThreads = 2, InterOpNumThreads = 1 };

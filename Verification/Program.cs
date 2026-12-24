@@ -17,6 +17,7 @@ class Program
         }
         try
         {
+            if (args.Contains("--updates")) { UpdateTests.Verify(sessions.FullName); return; }
             if (args.Contains("--theme"))
             {
                 using var themeForm = new MainWindow(sessions.FullName);

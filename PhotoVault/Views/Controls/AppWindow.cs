@@ -108,8 +108,15 @@ abstract class AppWindow : AntdUI.BorderlessForm
         var about = Ui.Btn(header, "关于", "InfoCircleOutlined", header.Width - 422, 2, 96, () =>
         {
             using var dialog = new AboutDialog(((MainWindow)this).Releases);
-            dialog.ShowDialog(this);
+            if (dialog.ShowDialog(this) == DialogResult.OK) Close();
         });
+        var releases = ((MainWindow)this).Releases;
+        releases.Changed += () =>
+        {
+            if (about.IsDisposed) return;
+            about.Text = releases.Available != null ? "有新版" : "关于";
+            about.IconSvg = releases.Available != null ? "CloudDownloadOutlined" : "InfoCircleOutlined";
+        };
         about.Height = 38;
         about.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         selector.SelectedIndexChanged += (_, _) =>

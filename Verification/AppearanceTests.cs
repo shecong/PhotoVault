@@ -58,19 +58,17 @@ static class AppearanceTests
             dark = false; Appearance.SystemChanged();
             if (Appearance.IsDark) throw new Exception("Windows light");
             dialog.Close();
-            try { releases.Latest(default, client).GetAwaiter().GetResult(); throw new Exception("Empty source"); }
-            catch (InvalidOperationException) { if (mock.Calls != 0) throw; }
+            if (releases.Read() != "shecong/PhotoVault" || !releases.Automatic) throw new Exception("Default repository");
+            releases.SetAutomatic(false);
+            if (new GitHubReleases(folder).Automatic) throw new Exception("Automatic setting");
+            releases.SetAutomatic(true);
             try { releases.Save("https://github.com.evil.example/test/repo"); throw new Exception("Bad source"); }
             catch (FormatException) { }
             releases.Save("https://github.com/demo/photo.git");
             var result = new GitHubReleases(folder).Latest(default, client).GetAwaiter().GetResult();
             if (result.Version != new Version(1,10,0) || result.Page != "https://github.com/demo/photo/releases/tag/v1.10.0") throw new Exception("Release");
-            Console.WriteLine("PASS: AntdUI headers / light / dark / system change / persistence / blank source / GitHub Releases fixture");
+            Console.WriteLine("PASS: AntdUI headers / light / dark / system change / persistence / default source / GitHub Releases fixture");
         }
         finally { Appearance.ReadSystem = original; File.Delete(Path.Combine(folder, "appearance.txt")); releases.Save(""); }
     }
 }
-
-
-
-

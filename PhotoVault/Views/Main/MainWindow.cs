@@ -111,6 +111,32 @@ sealed partial class MainWindow : AppWindow
             Load += (_, _) => Ready = RestoreAccounts();
         }
     }
+    internal async void StartUpdateChecks()
+    {
+        var ct = lifetime.Token;
+        try
+        {
+            await Task.Delay(5000, ct);
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    if (Releases.Automatic)
+                    {
+                        var sourceAtStart = Releases.Read();
+                        using var task = Work.Start("检查更新");
+                        var latest = await Task.Run(() => Releases.Latest(ct), ct);
+                        if (!ct.IsCancellationRequested && Releases.Automatic && sourceAtStart == Releases.Read())
+                            Releases.Remember(latest);
+                    }
+                }
+                catch (Exception) { /* Offline startup is normal. Manual checks show errors. */ }
+                await Task.Delay(TimeSpan.FromDays(1), ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
     internal Task Ready { get; private set; } = Task.CompletedTask;
 
     async Task RestoreAccounts(bool openWall = true)
