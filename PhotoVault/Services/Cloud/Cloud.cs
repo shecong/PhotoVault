@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Security.Cryptography;
@@ -6,62 +5,40 @@ using System.Text.RegularExpressions;
 
 namespace PhotoVault;
 
-sealed class Cloud : IDisposable
+sealed partial class Cloud : IDisposable
 {
     readonly HttpClient http;
-    public Cloud(string token, HttpMessageHandler? handler = null)
+    public Cloud(string token, HttpMessageHandler? handler = null) : this(handler)
     {
-        http = new(handler ?? new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new("https://api.github.com/"), Timeout = TimeSpan.FromMinutes(3) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("PhotoVault/1.0");
-        http.DefaultRequestHeaders.Authorization = new("Bearer", token.Trim());
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        credential = new(token.Trim());
     }
-    internal void Remember(GitHubSession store, string user, Library? repo) =>
-        store.Save(http.DefaultRequestHeaders.Authorization!.Parameter!, user, repo);
 
+    Cloud(HttpMessageHandler? handler)
+    {
+        http = new(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new("https://api.github.com/"), Timeout = TimeSpan.FromMinutes(3) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("PhotoVault/" + GitHubReleases.Current);
+    }
     readonly RecentImages recent = new();
     public void Dispose() { recent.Dispose(); http.Dispose(); }
 
-    public static async Task<string> Login(string id, Action<string> show, CancellationToken ct)
-    {
-        using var client = new HttpClient { BaseAddress = new("https://github.com/login/") };
-        client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-        async Task<JsonElement> Post(string path, Dictionary<string, string> fields)
-        {
-            using var response = await client.PostAsync(path, new FormUrlEncodedContent(fields), ct);
-            response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-        }
-        var code = await Post("device/code", new() { ["client_id"] = id, ["scope"] = "repo" });
-        if (!code.TryGetProperty("user_code", out var key)) throw new Exception("请确认 Client ID 正确，并启用 Device Flow。");
-        show(key.GetString()!);
-        int seconds = code.GetProperty("interval").GetInt32();
-        var until = DateTime.UtcNow.AddSeconds(code.GetProperty("expires_in").GetInt32());
-        while (DateTime.UtcNow < until)
-        {
-            await Task.Delay(seconds * 1000, ct);
-            var r = await Post("oauth/access_token", new() { ["client_id"] = id, ["device_code"] = code.GetProperty("device_code").GetString()!, ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code" });
-            if (r.TryGetProperty("access_token", out var token)) return token.GetString()!;
-            switch (r.GetProperty("error").GetString())
-            {
-                case "authorization_pending": break;
-                case "slow_down": seconds += 5; break;
-                default: throw new Exception("授权已取消或过期，请重新登录。");
-            }
-        }
-        throw new Exception("设备码已过期。");
-    }
-
     async Task<HttpResponseMessage> Send(string path, CancellationToken ct, object? data = null, bool raw = false)
     {
+        if (Anonymous && (data != null || !path.StartsWith("repos/", StringComparison.Ordinal) && !path.StartsWith(RawRoot, StringComparison.Ordinal)))
+            throw new InvalidOperationException("公开访问仅支持读取仓库。");
         using var req = new HttpRequestMessage(data == null ? HttpMethod.Get : HttpMethod.Post, path);
         if (data != null) req.Content = JsonContent.Create(data);
         if (raw) req.Headers.Accept.ParseAdd("application/vnd.github.raw+json");
+        await Authorize(req, ct);
         var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        var limited = Anonymous && !raw && path.StartsWith("repos/", StringComparison.Ordinal) ? ReadQuota(res) : null;
         if (res.IsSuccessStatusCode) return res;
         using (res)
         {
             string reason = (int)res.StatusCode switch
             {
+                404 when Anonymous => "未找到公开仓库或文件，请检查地址。私有仓库请使用账号登录",
+                403 or 429 when Anonymous => limited ?? "公开访问受限，请稍后重试，或登录后选择有权限的仓库",
                 401 => "凭据无效或过期，请重新登录",
                 403 or 429 => "权限不足或 GitHub 限流，请检查授权后稍后重试",
                 404 => "仓库或文件不存在，或当前凭据无权访问",
@@ -100,6 +77,7 @@ sealed class Cloud : IDisposable
     static string Tree(JsonElement head) => Sha(head.GetProperty("commit").GetProperty("tree"));
     public async Task<List<Photo>> Scan(Library lib, CancellationToken ct)
     {
+        if (Anonymous && lib.Private) throw new InvalidOperationException("请登录后访问私有仓库。");
         return await ScanHead(lib, await Head(lib, ct), ct);
     }
 
@@ -119,10 +97,11 @@ sealed class Cloud : IDisposable
                 var path = prefix + item.GetProperty("path").GetString();
                 var type = item.GetProperty("type").GetString();
                 if (!recursive && type == "tree") await Walk(Sha(item), path + "/", false);
-                if (type == "blob" && Photo.Supported(path)) files[path] = (Sha(item), item.GetProperty("size").GetInt64());
+                if (type == "blob" && (!item.TryGetProperty("mode", out var mode) || mode.GetString() != "120000") && Photo.Supported(path)) files[path] = (Sha(item), item.GetProperty("size").GetInt64());
             }
         }
         await Walk(Tree(head), "", true);
+        if (Anonymous) IndexPublicFiles(lib, Sha(head), files);
         List<Photo> photos = [];
         foreach (var (path, entry) in files)
         {
@@ -144,7 +123,8 @@ sealed class Cloud : IDisposable
 
     async Task<byte[]> Download(Library lib, string sha, CancellationToken ct, IProgress<long>? progress)
     {
-        using var res = await Send(Root(lib) + "git/blobs/" + sha, ct, raw: true);
+        var path = Anonymous ? PublicUrl(lib, sha) : Root(lib) + "git/blobs/" + sha;
+        using var res = await Send(path, ct, raw: !Anonymous);
         const int limit = 100 * 1024 * 1024;
         if (progress != null)
         {
@@ -166,6 +146,7 @@ sealed class Cloud : IDisposable
     }
     public async Task<int> Upload(Library lib, string[] paths, List<Photo> current, Action<string> status, CancellationToken ct)
     {
+        if (Anonymous || !lib.Private) throw new InvalidOperationException("公开访问不能上传。");
         var root = Root(lib);
         var fresh = Parse(await Api(root.TrimEnd('/'), ct));
         if (!fresh.Private || fresh.Branch != lib.Branch) throw new Exception("仅允许写入默认分支未变的私有仓库。");
@@ -200,7 +181,7 @@ sealed class Cloud : IDisposable
 
     public async Task<List<Photo>> Delete(Library lib, Photo[] selected, CancellationToken ct)
     {
-        if (!lib.Private || Parse(await Api(Root(lib).TrimEnd('/'), ct)) != lib)
+        if (Anonymous || !lib.Private || Parse(await Api(Root(lib).TrimEnd('/'), ct)) != lib)
             throw new InvalidOperationException("仅可删除当前私有仓库中的文件，请核对仓库和分支。");
         var head = await Head(lib, ct);
         var current = await ScanHead(lib, head, ct);
@@ -228,6 +209,7 @@ sealed class Cloud : IDisposable
         var tree = await Api(root + "git/trees", ct, new { base_tree = Tree(head), tree = changes });
         var commit = await Api(root + "git/commits", ct, new { message, tree = Sha(tree), parents = new[] { Sha(head) } });
         using var req = new HttpRequestMessage(HttpMethod.Patch, root + "git/refs/heads/" + string.Join("/", lib.Branch.Split('/').Select(Uri.EscapeDataString))) { Content = JsonContent.Create(new { sha = Sha(commit), force = false }) };
+        await Authorize(req, ct);
         using var response = await http.SendAsync(req, ct);
         if (!response.IsSuccessStatusCode) throw new Exception($"分支更新失败 ({(int)response.StatusCode})，请刷新并检查分支保护规则。");
     }

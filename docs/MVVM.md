@@ -1,4 +1,4 @@
-# 光屿相册 1.10.7 源码结构
+# 光屿相册 1.10.9 源码结构
 
 WinForms 和 AntdUI 负责显示与交互。主界面通过 INotifyPropertyChanged 观察图库结果，扫描和索引通过事件通知增量变化。ViewModels 和 Services 不持有窗口、控件或对话框。
 
@@ -27,7 +27,7 @@ WinForms 和 AntdUI 负责显示与交互。主界面通过 INotifyPropertyChang
 
 GalleryViewModel 从百度和夸克的独立目录生成合并视图，Photo.Origin 决定预览、搜索与下载使用的账号。DeletionViewModel 按来源分组，DriveDeletion 负责在线核对和删除。RecycleStore 按登录会话加密保存 移除记录和独立到期时间（默认 3 天），写入成功后清理对应缓存和索引。还原和到期处理共享互斥锁。同步删除提交前先标记待核实，避免程序异常退出后重复删除。
 
-GitHubSession 仅保存验证通过的登录和选择的仓库，使用 DPAPI CurrentUser 加密并原子替换。GitHubActions 在首次进入 GitHub 图库时加载上次仓库，启动程序时不访问 GitHub。
+GitHubDeviceLogin 负责申请设备码、轮询授权和续期。GitHubDevicePrompt 负责复制短码和打开系统浏览器。Cloud.Authorization 为同一账号的并发请求共享一次续期。GitHubSession 使用 Windows DPAPI 分开保存账号与公开图库地址。Cloud.Public 负责免登录读取、仓库版本定位和限额提示。
 
 回收站复用 Wall、Preview 和 VideoPreview。BinReader 只在需要时更新失效缩略图地址，同一目录共享查询任务。回收站的文件引用与正常图库隔离。手动彻底删除和到期删除都由 DeletionViewModel 调用同一个文件身份核对与结果确认流程。
 

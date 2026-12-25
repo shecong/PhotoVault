@@ -89,7 +89,7 @@ sealed partial class MainWindow : AppWindow
         SetupDiskScan(right);
         wall.EmptyAction = () => { if (search.Text.Length > 0) search.Text = ""; else if (source >= 2 && drives[source] != null) { if (scans[source] == null) DriveAction(); } else Import(); };
         AllowDrop = true;
-        DragEnter += (_, e) => e.Effect = !busy && source < 2 && e.Data?.GetDataPresent(DataFormats.FileDrop) == true ? DragDropEffects.Copy : DragDropEffects.None;
+        DragEnter += (_, e) => e.Effect = !busy && (source == 0 || source == 1 && library?.Private == true) && e.Data?.GetDataPresent(DataFormats.FileDrop) == true ? DragDropEffects.Copy : DragDropEffects.None;
         DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] paths && source < 2) ImportPaths(paths); };
         FormClosed += (_, _) => { cloudLife.Cancel(); lifetime.Cancel(); cloud?.Dispose(); foreach (var drive in drives) drive?.Dispose(); };
         gallery.PropertyChanged += (_, e) =>
@@ -104,7 +104,7 @@ sealed partial class MainWindow : AppWindow
         githubSession = new(sessionDirectory);
         Switch(0);
         if (CloudLocked) { cloudLife.Cancel(); identity.Text = "云端已锁定"; return; }
-        if (File.Exists(Path.Combine(sessionDirectory, "github.dat")) || Providers.Any(n =>
+        if (githubSession.Exists || Providers.Any(n =>
             File.Exists(Marker(n)) || File.Exists(Path.Combine(sessionDirectory, ProviderFor(n).ToString().ToLowerInvariant() + ".dat"))))
         {
             sidebar.Enabled = content.Enabled = false;
@@ -233,9 +233,14 @@ sealed partial class MainWindow : AppWindow
         }
         navFooter.Visible = true; import.IconSvg = "PlusOutlined"; navFooter.IconSvg = "FolderOpenOutlined";
         import.Text = n switch { 0 => "导入文件", 1 when library == null => "连接 GitHub", _ => "上传文件" };
-        import.Enabled = n != 1 || library?.Private != false;
+        import.Enabled = true;
+        if (n == 1 && library?.Private == false)
+        {
+            import.Text = "下载原件";
+            import.IconSvg = "DownloadOutlined";
+        }
         navFooter.Text = n == 1 ? "切换仓库" : "打开文件夹";
-        status.Text = n switch { 0 => "双击预览   ·   可拖入照片、视频或文件夹", _ => "仅手动上传选中的文件   ·   双击预览并下载" };
+        status.Text = n switch { 0 => "双击预览   ·   可拖入照片、视频或文件夹", 1 when cloud?.Anonymous == true => cloud.GuestStatus, 1 when library?.Private == false => "公开只读   ·   双击预览并下载", _ => "仅手动上传选中的文件   ·   双击预览并下载" };
         Filter();
     }
     async void Filter()
@@ -247,7 +252,7 @@ sealed partial class MainWindow : AppWindow
         catch (OperationCanceledException) { return; }
         sub.Text = $"{visible.Count:N0} 项    " + (source == 1 ? library?.Name + (library == null ? "" : library.Private ? "  ·  私有" : "  ·  公开只读") : folders[source]);
         wall.EmptyText = q != "" ? "没有匹配的项目" : source switch { 0 => "添加照片或视频", 1 when library == null => "连接 GitHub 图库", _ => "仓库中暂无支持的文件" };
-        wall.EmptyHint = q != "" ? "请检查筛选条件或换个关键词" : source switch { 0 => "点击选择媒体文件，或将文件夹拖到这里", 1 when library == null => "登录后可以选择现有仓库或新建私有图库", _ => "支持照片和视频" };
+        wall.EmptyHint = q != "" ? "请检查筛选条件或换个关键词" : source switch { 0 => "点击选择媒体文件，或将文件夹拖到这里", 1 when library == null => "粘贴公开仓库地址即可浏览，私有仓库请登录", _ => "支持照片和视频" };
         if (source >= 2) UpdateDriveCaption();
         if (filter != MediaKind.None && catalogs[source].Count > 0 && q == "")
         {
@@ -296,7 +301,7 @@ sealed partial class MainWindow : AppWindow
                 catalogs[1] = photos;
                 githubPending = false;
                 if (source == 1) Filter();
-                return $"已刷新   ·   {DateTime.Now:HH:mm}   ·   双击可预览或另存";
+                return client.Anonymous ? client.GuestStatus : $"已刷新   ·   {DateTime.Now:HH:mm}   ·   双击可预览或另存";
             });
         }
         else if (folders[source] is string folder) ReadFolder(source, folder);
@@ -309,7 +314,7 @@ sealed partial class MainWindow : AppWindow
 
         if (source >= 2) { DriveAction(); return; }
         if (source == 1 && library == null) { ChooseLibrary(); return; }
-        if (source == 1 && library?.Private != true) return;
+        if (source == 1 && library?.Private != true) { BeginSelection(); return; }
         using var picker = new OpenFileDialog { Filter = Images.Filter, Multiselect = true };
         if (picker.ShowDialog(this) == DialogResult.OK) ImportPaths(picker.FileNames);
     }

@@ -38,7 +38,7 @@ sealed partial class MainWindow
         wall.Selection = new();
         search.Visible = refresh.Visible = import.Visible = false;
         selectionBar.Visible = true;
-        deleteSelected.Visible = true;
+        deleteSelected.Visible = source != 1 || library?.Private != false;
         saveSelection.Visible = source != 0;
         deleteSelected.Width = source == 0 ? 260 : 93;
         batch.Text = "退出选择";
@@ -49,7 +49,7 @@ sealed partial class MainWindow
     void EndSelection()
     {
         wall.Selection = null;
-        batch.Text = source == 0 ? "批量删除" : "批量下载 / 删除";
+        batch.Text = source == 0 ? "批量删除" : source == 1 && library?.Private == false ? "批量下载" : "批量下载 / 删除";
         selectionBar.Visible = false;
         search.Visible = refresh.Visible = import.Visible = true;
         batch.Enabled = true;

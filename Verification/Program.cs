@@ -17,6 +17,11 @@ class Program
         }
         try
         {
+            if (args.Contains("--device-live")) { DeviceTests.Live(); return; }
+            if (args.Contains("--device")) { DeviceTests.Verify(sessions.FullName); return; }
+            if (args.Contains("--public")) { PublicTests.Verify(sessions.FullName); return; }
+            if (args.Contains("--public-video")) { PublicTests.LiveVideo(sessions.FullName); return; }
+            if (args.Contains("--public-live")) { PublicTests.Live(); return; }
             if (args.Contains("--updates")) { UpdateTests.Verify(sessions.FullName); return; }
             if (args.Contains("--theme"))
             {
@@ -36,6 +41,8 @@ class Program
             using var baidu = new DriveLogin(Pandre.Core.PanProvider.Baidu);
             SettingsTests.Verify(sessions.FullName);
             SessionTests.Verify(sessions.FullName);
+            DeviceTests.Verify(sessions.FullName);
+            PublicTests.Verify(sessions.FullName);
             WallCacheTests.Verify(sessions.FullName, File.ReadAllBytes(file));
             using var main = new MainWindow(sessions.FullName);
             main.Show(); Application.DoEvents(); Capture(main, "main");

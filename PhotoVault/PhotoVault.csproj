@@ -11,7 +11,9 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
     <ApplicationIcon>Assets/PhotoVault.ico</ApplicationIcon>
-    <Version>1.10.7</Version>
+    <Version>1.10.9</Version>
+    <!-- Public OAuth app identifier for Device Flow. Never put a client secret here. -->
+    <GitHubClientId Condition="'$(GitHubClientId)' == ''">Ov23liwdH7SiZ0R0LqSV</GitHubClientId>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
@@ -21,6 +23,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="GitHubClientId" Value="$(GitHubClientId)" Condition="'$(GitHubClientId)' != ''" />
     <VlcWindowsX64ExcludeFiles Include="plugins\stream_filter\libprefetch_plugin.dll" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <EmbeddedResource Include="Assets/PhotoVault.ico" LogicalName="PhotoVault.ico" />

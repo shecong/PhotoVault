@@ -9,7 +9,8 @@ sealed partial class MainWindow
         var menu = new Ui.Popup();
         menu.Add(sources[n < 2 ? n : p.Origin] + "   /   " + p.Name).Enabled = false;
         if (n == 0) menu.Add("打开文件所在位置", () => RevealLocalFile(p));
-        menu.Add("删除…", () => { if (source == n) ConfirmDelete([p]); });
+        if (n == 1 && library?.Private == false) menu.Add("选择下载", BeginSelection);
+        else menu.Add("删除…", () => { if (source == n) ConfirmDelete([p]); });
         
         menu.Show(wall, point);
     }
@@ -47,7 +48,7 @@ sealed partial class MainWindow
             return;
         }
         var repo = n == 1 ? library : null;
-        if (n == 1 && repo == null) return;
+        if (n == 1 && repo?.Private != true) return;
         using var dialog = new GalleryDeleteDialog(files, repo);
         if (dialog.ShowDialog(this) != DialogResult.OK || source != n || busy) return;
         var original = dialog.DeleteOriginal;
