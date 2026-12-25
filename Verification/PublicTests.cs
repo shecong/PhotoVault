@@ -12,8 +12,8 @@ static class PublicTests
         internal bool Limited, Authenticated;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
-            if (req.Headers.Authorization?.Parameter != (Authenticated ? "fixture" : null) ||
-                Authenticated && req.RequestUri!.Host != "api.github.com" || req.Headers.Contains("Cookie") || req.Method != HttpMethod.Get)
+            if (req.Headers.Authorization?.Parameter != (Authenticated && req.RequestUri!.Host == "api.github.com" ? "fixture" : null) ||
+                 req.Headers.Contains("Cookie") || req.Method != HttpMethod.Get)
                 throw new Exception("anonymous isolation");
             var uri = req.RequestUri!;
             if (uri.Host == "raw.githubusercontent.com")
@@ -95,7 +95,8 @@ static class PublicTests
             buttons.Single(b => b.Text == "公开仓库").PerformClick(); Application.DoEvents();
             if (!buttons.Single(b => b.Text == "打开公开图库").Visible) throw new Exception("public view");
             dialog.Close();
-            using var member = new Cloud("fixture", new Fixture { Authenticated = true });
+            var authenticated = new Fixture { Authenticated = true };
+            using var member = new Cloud("fixture", authenticated);
             using var signed = new Connect(member, "u", "u/photos");
             signed.Show(); Application.DoEvents();
             var panel = signed.Controls.OfType<AntdUI.Panel>().Single();
@@ -110,6 +111,8 @@ static class PublicTests
             while (!panel.Enabled && DateTime.UtcNow < stop) { Application.DoEvents(); Thread.Sleep(10); }
             if (signed.Session != member || signed.Account != "u" || signed.Selected != repo || signed.PublicFiles?.Count != 2)
                 throw new Exception("signed-in public repository");
+            using (var stream = SessionTests.Read(member.OpenVideo(repo, signed.PublicFiles[1], default, _ => { })))
+                if (stream.ReadByte() != 11 || authenticated.Media != 1) throw new Exception("signed public streaming");
             signed.Close();
             Console.WriteLine("PASS anonymous photo/video, raw paths, quota/reset, login isolation, signed public access and UI");
         }
@@ -125,25 +128,39 @@ static class PublicTests
         var repo = guest.OpenPublic("opencv/opencv", ct).GetAwaiter().GetResult();
         var files = guest.Scan(repo, ct).GetAwaiter().GetResult();
         var sample = files.Single(p => p.Path == "samples/data/vtest.avi" && p.IsVideo && p.Size < 16 * 1024 * 1024);
-        var data = guest.Read(repo, sample.Blob!, ct).GetAwaiter().GetResult();
-        if (data.Length != sample.Size) throw new Exception("incomplete video");
-        var temp = Path.Combine(folder, "vtest.avi");
+        int playbackBytes = 0;
+        using (var stream = guest.OpenVideo(repo, sample, ct, n => playbackBytes += n).GetAwaiter().GetResult())
+        {
+            var head = new byte[256];
+            stream.ReadExactly(head);
+            if (playbackBytes == 0 || playbackBytes >= sample.Size) throw new Exception("non-streaming playback");
+            Console.WriteLine($"PASS live streaming, started at {playbackBytes}/{sample.Size}, progressive={stream.Progressive}");
+            if (!stream.Progressive) { stream.Seek(-256, SeekOrigin.End); stream.ReadExactly(head); }
+        }
+        var cover = guest.VideoThumbnail(repo, sample, ct).GetAwaiter().GetResult();
+        using var thumb = Images.Thumbnail(cover);
+        if (thumb.Width < 20 || thumb.Height < 20) throw new Exception("no video cover");
+        if (guest.VideoThumbnail(repo, sample, ct).GetAwaiter().GetResult() != cover) throw new Exception("cover cache");
+        Console.WriteLine($"PASS GitHub video thumbnail {thumb.Width}x{thumb.Height} and cache");
+        RuntimeAssets.InitializeVideo();
+        using var engine = new LibVLC("--quiet", "--vout=dummy", "--no-audio", "--no-metadata-network-access");
+        int downloaded = 0;
+        using var remote = guest.OpenVideo(repo, sample, ct, n => Interlocked.Add(ref downloaded, n)).GetAwaiter().GetResult();
+        using var input = new PlaybackInput(remote);
+        using var media = new Media(engine, input);
+        using var player = new MediaPlayer(engine);
         try
         {
-            File.WriteAllBytes(temp, data);
-            RuntimeAssets.InitializeVideo();
-            using var engine = new LibVLC("--quiet", "--vout=dummy", "--no-audio", "--no-metadata-network-access");
-            using var media = new Media(engine, temp, FromType.FromPath);
-            using var player = new MediaPlayer(engine);
             if (!player.Play(media)) throw new Exception("cannot start playback");
-            var until = DateTime.UtcNow.AddSeconds(10);
-            while (media.Statistics.DecodedVideo < 5 && DateTime.UtcNow < until) Thread.Sleep(80);
+            var until = DateTime.UtcNow.AddSeconds(30);
+            while (media.Statistics.DecodedVideo < 5 && DateTime.UtcNow < until && !input.Failed) Thread.Sleep(40);
             var frames = media.Statistics.DecodedVideo;
-            player.Stop();
-            if (frames < 5) throw new Exception("video decode");
-            Console.WriteLine($"PASS live {repo.Name} {sample.Path} {data.Length} bytes, {frames} frames decoded");
+            int bytes = Volatile.Read(ref downloaded);
+            Console.WriteLine($"Live {repo.Name} {sample.Path}: {frames} frames decoded using {bytes}/{sample.Size} bytes");
+            if (frames < 5 || bytes <= 0 || bytes >= sample.Size || input.Failed) throw new Exception("VLC playback did not stream");
+            Console.WriteLine("PASS VLC decoded remote video before download completed");
         }
-        finally { File.Delete(temp); }
+        finally { timeout.Cancel(); player.Stop(); }
     }
 
     public static void Live()

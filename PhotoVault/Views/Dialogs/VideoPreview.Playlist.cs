@@ -14,6 +14,7 @@ sealed partial class VideoPreview
     readonly PlaybackCaption autoLabel = new() { Text = "连播关", Bounds = new(759, 4, 66, 25) };
     Task loading = Task.CompletedTask;
     int generation;
+    Action<Stream>? onCompleteFile;
     bool saving, stopped;
 
     void UpdateNavigation()
@@ -62,6 +63,7 @@ sealed partial class VideoPreview
             var file = item;
             var source = resolve(file);
             drive = source.Drive;
+            onCompleteFile = source.OnCompleteFile;
             var current = model = new VideoViewModel(file, source.Download);
             var ct = current.Token;
             current.PropertyChanged += (_, _) =>
@@ -73,9 +75,11 @@ sealed partial class VideoPreview
             timer.Start();
             if (source.Verify != null) await source.Verify(ct);
             ct.ThrowIfCancellationRequested();
-            if (drive != null)
+            if (source.OpenStream != null || drive != null)
             {
-                stream = await Task.Run(() => drive.OpenVideo(file, ct, current.AddReceived), ct);
+                stream = await Task.Run(() => source.OpenStream != null
+                    ? source.OpenStream(ct, current.AddReceived)
+                    : drive!.OpenVideo(file, ct, current.AddReceived), ct);
                 ct.ThrowIfCancellationRequested();
                 input = new PlaybackInput(stream);
             }
@@ -113,6 +117,8 @@ sealed partial class VideoPreview
         var oldMedia = media;
         var oldInput = input;
         var oldStream = stream;
+        var completeFile = onCompleteFile;
+        onCompleteFile = null;
         model = null;
         player = null;
         media = null;
@@ -126,6 +132,8 @@ sealed partial class VideoPreview
                 oldPlayer?.Dispose();
                 oldMedia?.Dispose();
                 oldInput?.Dispose();
+                if (completeFile != null && oldStream?.TakeCompletedFile() is { } file)
+                    completeFile(file);
                 oldStream?.Dispose();
                 await oldModel.Cleanup();
             }
@@ -166,7 +174,7 @@ sealed partial class VideoPreview
             using var picker = new SaveFileDialog { FileName = OriginalFiles.FileName(item) };
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             using var operation = Work.Start("保存视频");
-            await model.Save(picker.FileName, drive != null);
+            await model.Save(picker.FileName, stream != null);
             if (!closing) Ui.Prompt(this, "视频已保存");
         }
         catch { if (!closing) Ui.Prompt(this, "无法保存视频"); }

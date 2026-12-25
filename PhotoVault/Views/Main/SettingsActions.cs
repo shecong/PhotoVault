@@ -22,7 +22,7 @@ sealed partial class MainWindow
         await Task.Run(() => { recycle.SaveDays(days); options.Save(settingsDirectory); });
         if (IsDisposed) return;
         Options = options;
-        semantic.Checked = options.Semantic;
+        semantic.Checked = RuntimeAssets.ClipAvailable && options.Semantic;
         wall.SetSize(options.Tile);
     }
 
@@ -106,6 +106,7 @@ sealed partial class MainWindow
         user = "";
         logout.Visible = false;
         identity.Text = "云端已锁定";
+        wall.GitHubCache = null;
         wall.ClearCloudCache();
         UpdateLockButton();
     }

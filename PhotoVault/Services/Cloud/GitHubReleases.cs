@@ -77,8 +77,8 @@ sealed class GitHubReleases(string directory)
         var page = $"https://github.com/{repo}/releases/tag/{tag}";
         // Custom repositories are informational only. Never execute their assets.
         if (repo != DefaultRepo || !root.TryGetProperty("assets", out var assets)) return new(version, page);
-        bool setup = installed ?? AppUpdate.Installed;
-        string expected = $"PhotoVault-v{version}-win-x64-{(setup ? "Setup" : "Portable")}.exe";
+        bool setup = !RuntimeAssets.IsLite && (installed ?? AppUpdate.Installed);
+        string expected = $"PhotoVault-v{version}-win-x64-{(setup ? "Setup" : RuntimeAssets.IsLite ? "Lite" : "Portable")}.exe";
         foreach (var item in assets.EnumerateArray())
         {
             if (item.GetProperty("name").GetString() != expected ||

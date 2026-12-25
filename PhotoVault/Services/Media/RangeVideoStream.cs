@@ -10,7 +10,8 @@ sealed class RangeVideoStream : Stream
     readonly CancellationTokenSource life;
     readonly LinkedList<(long Start, byte[] Bytes)> blocks = new();
     HttpResponseMessage? sequential;
-    Stream? body;
+    Stream? body, buffered;
+    internal bool Progressive => buffered != null;
     long length, offset;
     readonly Action<int>? received;
 
@@ -23,10 +24,21 @@ sealed class RangeVideoStream : Stream
     }
 
     public static async Task<RangeVideoStream> Open(long size,
-        Func<long, long, CancellationToken, Task<HttpResponseMessage>> request, CancellationToken ct, Action<int>? received = null)
+        Func<long, long, CancellationToken, Task<HttpResponseMessage>> request, CancellationToken ct, Action<int>? received = null, bool bufferSequential = false)
     {
         var stream = new RangeVideoStream(size, request, ct, received);
-        try { await stream.Load(0).ConfigureAwait(false); return stream; }
+        try
+        {
+            await stream.Load(0).ConfigureAwait(false);
+            if (bufferSequential && stream.body != null)
+            {
+                if (size != stream.length || size is <= 0 or > 100 * 1024 * 1024) throw new InvalidDataException("视频长度与目录不符。");
+                var temp = Path.Combine(Path.GetTempPath(), "PhotoVault-" + Guid.NewGuid().ToString("N") + ".buffer");
+                stream.buffered = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536,
+                    FileOptions.DeleteOnClose | FileOptions.RandomAccess);
+            }
+            return stream;
+        }
         catch { stream.Dispose(); throw; }
     }
 
@@ -70,11 +82,33 @@ sealed class RangeVideoStream : Stream
         finally { if (sequential != res) res.Dispose(); }
     }
 
+    // When the server ignores Range, keep only the prefix already consumed. A seek ahead
+    // waits for intervening bytes, a seek back uses the local prefix without another GET.
+    readonly byte[] staging = new byte[64 * 1024];
+    int ReadBuffered(byte[] buffer, int index, int count)
+    {
+        var file = buffered!;
+        while (file.Length <= offset)
+        {
+            int amount = (int)Math.Min(staging.Length, length - file.Length);
+            int read = body!.ReadAsync(staging.AsMemory(0, amount), life.Token).AsTask().GetAwaiter().GetResult();
+            if (read == 0) throw new EndOfStreamException();
+            file.Position = file.Length;
+            file.Write(staging, 0, read);
+            received?.Invoke(read);
+        }
+        file.Position = offset;
+        int n = file.Read(buffer, index, count);
+        offset += n;
+        return n;
+    }
+
     public override int Read(byte[] buffer, int index, int count)
     {
         ValidateBufferArguments(buffer, index, count);
         life.Token.ThrowIfCancellationRequested();
         if (count == 0 || (length > 0 && offset >= length)) return 0;
+        if (buffered != null) return ReadBuffered(buffer, index, count);
         if (body != null)
         {
             int got = body.ReadAsync(buffer.AsMemory(index, count), life.Token).AsTask().GetAwaiter().GetResult();
@@ -95,6 +129,17 @@ sealed class RangeVideoStream : Stream
         return amount;
     }
 
+    // Called only after VLC has stopped. Transfer ownership of a complete sequential
+    // response for local cover extraction without copying it or fetching missing bytes.
+    internal Stream? TakeCompletedFile()
+    {
+        if (buffered == null || buffered.Length != length) return null;
+        var file = buffered;
+        file.Position = 0;
+        buffered = null;
+        return file;
+    }
+
     public override long Seek(long delta, SeekOrigin origin)
     {
         if (!CanSeek) throw new NotSupportedException();
@@ -108,7 +153,7 @@ sealed class RangeVideoStream : Stream
     }
 
     public override bool CanRead => !life.IsCancellationRequested;
-    public override bool CanSeek => CanRead && body == null;
+    public override bool CanSeek => CanRead && (body == null || buffered != null);
     public override bool CanWrite => false;
     public override long Length => length;
     public override long Position { get => offset; set => Seek(value, SeekOrigin.Begin); }
@@ -121,6 +166,7 @@ sealed class RangeVideoStream : Stream
         {
             disposed = true;
             life.Cancel();
+            buffered?.Dispose();
             body?.Dispose();
             sequential?.Dispose();
             blocks.Clear(); life.Dispose();

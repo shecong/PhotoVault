@@ -20,16 +20,20 @@ sealed partial class Cloud : IDisposable
         http.DefaultRequestHeaders.UserAgent.ParseAdd("PhotoVault/" + GitHubReleases.Current);
     }
     readonly RecentImages recent = new();
-    public void Dispose() { recent.Dispose(); http.Dispose(); }
+    public void Dispose() { covers.Dispose(); recent.Dispose(); http.Dispose(); }
 
-    async Task<HttpResponseMessage> Send(string path, CancellationToken ct, object? data = null, bool raw = false)
+    async Task<HttpResponseMessage> Send(string path, CancellationToken ct, object? data = null, bool raw = false, (long Start, long End)? range = null, bool metadata = false)
     {
         if (Anonymous && (data != null || !path.StartsWith("repos/", StringComparison.Ordinal) && !path.StartsWith(RawRoot, StringComparison.Ordinal)))
             throw new InvalidOperationException("公开访问仅支持读取仓库。");
         using var req = new HttpRequestMessage(data == null ? HttpMethod.Get : HttpMethod.Post, path);
         if (data != null) req.Content = JsonContent.Create(data);
+        if (range is { } part) req.Headers.Range = new(part.Start, part.End);
         if (raw) req.Headers.Accept.ParseAdd("application/vnd.github.raw+json");
-        await Authorize(req, ct);
+        else if (metadata)
+            req.Headers.Accept.ParseAdd("application/vnd.github.object+json");
+        // Public media uses a pinned raw URL. Even a signed-in session must never forward a token there.
+        if (!path.StartsWith(RawRoot, StringComparison.Ordinal)) await Authorize(req, ct);
         var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         var limited = Anonymous && !raw && path.StartsWith("repos/", StringComparison.Ordinal) ? ReadQuota(res) : null;
         if (res.IsSuccessStatusCode) return res;
@@ -49,9 +53,9 @@ sealed partial class Cloud : IDisposable
             throw new Exception($"{reason} ({(int)res.StatusCode})");
         }
     }
-    async Task<JsonElement> Api(string path, CancellationToken ct, object? data = null)
+    async Task<JsonElement> Api(string path, CancellationToken ct, object? data = null, bool metadata = false)
     {
-        using var res = await Send(path, ct, data);
+        using var res = await Send(path, ct, data, metadata: metadata);
         return await res.Content.ReadFromJsonAsync<JsonElement>(ct);
     }
     public async Task<string> User(CancellationToken ct) => (await Api("user", ct)).GetProperty("login").GetString()!;
@@ -101,7 +105,7 @@ sealed partial class Cloud : IDisposable
             }
         }
         await Walk(Tree(head), "", true);
-        if (Anonymous) IndexPublicFiles(lib, Sha(head), files);
+        if (!lib.Private) IndexPublicFiles(lib, Sha(head), files);
         List<Photo> photos = [];
         foreach (var (path, entry) in files)
         {
@@ -123,8 +127,7 @@ sealed partial class Cloud : IDisposable
 
     async Task<byte[]> Download(Library lib, string sha, CancellationToken ct, IProgress<long>? progress)
     {
-        var path = Anonymous ? PublicUrl(lib, sha) : Root(lib) + "git/blobs/" + sha;
-        using var res = await Send(path, ct, raw: !Anonymous);
+        using var res = await MediaResponse(lib, sha, ct);
         const int limit = 100 * 1024 * 1024;
         if (progress != null)
         {

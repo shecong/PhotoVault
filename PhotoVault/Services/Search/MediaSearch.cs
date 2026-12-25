@@ -32,7 +32,7 @@ sealed class MediaSearch(Lazy<Recognition> recognition, SemaphoreSlim inference)
                 if (cache.Count < 12000) cache[p] = f;
             }
             if (f.Text.Contains(keyword, StringComparison.OrdinalIgnoreCase)) { exact.Add(p); continue; }
-            if (!useClip) continue;
+            if (!useClip || !RuntimeAssets.ClipAvailable) continue;
             if (vector == null)
             {
                 await inference.WaitAsync(ct);

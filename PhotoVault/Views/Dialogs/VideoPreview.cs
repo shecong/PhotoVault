@@ -282,7 +282,7 @@ sealed partial class VideoPreview : AppWindow
 
     void PaintTime()
     {
-        string mode = stream == null ? "" : stream.CanSeek ? "按需播放" : "仅顺序播放";
+        string mode = stream == null ? "" : stream.Progressive ? "边下边播" : stream.CanSeek ? "按需播放" : "仅顺序播放";
         string time = note.Width < 185 && duration.TotalHours < 1
             ? $@"{elapsed:mm\:ss} / {duration:mm\:ss}"
             : $@"{elapsed:hh\:mm\:ss} / {duration:hh\:mm\:ss}";

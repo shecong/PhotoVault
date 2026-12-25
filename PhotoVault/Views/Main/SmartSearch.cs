@@ -10,6 +10,7 @@ sealed partial class MainWindow
     readonly AntdUI.Checkbox semantic = new() { Text = "同时搜索画面", Bounds = new(25, 444, 156, 29), Checked = true };
     AntdUI.Button indexButton = null!;
     AntdUI.Label indexNote = null!;
+    static string SearchHint => RuntimeAssets.ClipAvailable ? "搜索文件名、文字和画面" : "搜索文件名和图片文字";
     string indexPath = "";
     CancellationTokenSource? indexing, searching;
     bool paused;
@@ -25,12 +26,12 @@ sealed partial class MainWindow
     {
         indexPath = Path.Combine(directory, "search-v1.sqlite");
         indexButton = Ui.Btn(sidebar, "建立智能索引", "ThunderboltOutlined", 12, 401, 151, IndexAction);
-        var more = Ui.Btn(sidebar, "···", "", 164, 401, 39, () => ShowIndexMenu());
+        var more = indexMore = Ui.Btn(sidebar, "···", "", 164, 401, 39, () => ShowIndexMenu());
         more.IconSvg = null;
         more.AccessibleName = "暂停、继续或清除索引";
         sidebar.Controls.Add(semantic);
         semantic.CheckedChanged += (_, _) => Filter();
-        indexNote = Ui.Label(sidebar, "搜索文件名、文字和画面", 24, 474, 187, 36, 9);
+        indexNote = Ui.Label(sidebar, SearchHint, 24, 474, 187, 36, 9);
         indexNote.ForeColor = Ui.Muted;
         FormClosed += async (_, _) =>
         {
@@ -50,7 +51,7 @@ sealed partial class MainWindow
         else menu.Add(paused ? "继续识别" : "暂停识别", () =>
         {
             paused = !paused;
-            indexButton.Text = paused ? "继续识别" : "取消识别";
+            SideText(indexButton, paused ? "继续识别" : "取消识别");
         }).Enabled = indexing != null;
         if (source is 2 or 3)
             menu.Add("用原图补识别当前结果…", () => ConfirmIndex(true)).Enabled =
@@ -77,15 +78,15 @@ sealed partial class MainWindow
             finally { if (!IsDisposed) indexButton.Enabled = true; }
         }).Enabled = indexing == null;
         
-        menu.Show(indexButton, new Point(100, indexButton.Height));
+        menu.Show(indexButton, new Point(compactSidebar ? 0 : 100, indexButton.Height));
     }
 
     void IndexAction()
     {
         if (indexing != null)
         {
-            if (paused) { paused = false; indexButton.Text = "取消识别"; }
-            else { indexing.Cancel(); indexButton.Text = "正在停止…"; }
+            if (paused) { paused = false; SideText(indexButton, "取消识别"); }
+            else { indexing.Cancel(); SideText(indexButton, "正在停止…"); }
             return;
         }
         if (source == AllDrives)
@@ -113,7 +114,7 @@ sealed partial class MainWindow
         string detail = source == 0 ? "仅在本机处理。" :
             source >= 2 && !originals ? "仅使用网盘缩略图，缺失或失效会跳过。小字可能漏识别，可在「···」中选用原图补识别。" :
             $"将下载未做过原图识别的照片，包括仅识别过缩略图的照片。原图合计约 {items.Sum(x => (double)x.Size) / 1048576:N1} MB，可能产生网络流量。";
-        if (Ui.Prompt(this, $"为{sources[source]}{(originals ? "当前筛选的" : "已加载的")} {items.Length:N0} 项建立索引？\n\n{detail}\n文字和画面特征加密保存在本机，可随时取消，下次跳过已完成的照片。",
+        if (Ui.Prompt(this, $"为{sources[source]}{(originals ? "当前筛选的" : "已加载的")} {items.Length:N0} 项建立索引？\n\n{detail}\n识别结果加密保存在本机，可随时取消，下次跳过已完成的照片。",
             "智能搜索", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK)
             _ = BuildIndex(items, originals);
     }
@@ -141,7 +142,7 @@ sealed partial class MainWindow
             indexNote.Text = $"{(thumbnails ? "缩略图" : "已处理")} {count:N0} / {items.Length:N0}";
             if (search.Text.Trim().Length > 0 && searching == null && count % 5 == 1) SearchContent();
         });
-        indexButton.Text = "取消识别";
+        SideText(indexButton, "取消识别");
         indexNote.Text = "准备本机模型…";
         try
         {
@@ -161,8 +162,8 @@ sealed partial class MainWindow
             if (!IsDisposed)
             {
                 clearDrive.Enabled = source != AllDrives && !restoring[source];
-                indexButton.Text = "建立智能索引";
-                if (source >= 2 && drives[source]?.Cache != null) indexButton.Text = autoIndex.Button(source);
+                SideText(indexButton, "建立智能索引");
+                if (source >= 2 && drives[source]?.Cache != null) SideText(indexButton, autoIndex.Button(source));
                 if (scope == Scope && search.Text.Trim().Length != 0) SearchContent();
             }
         }
@@ -195,7 +196,7 @@ sealed partial class MainWindow
             }, ct);
             if (ct.IsCancellationRequested || IsDisposed || Scope != scope) return;
             gallery.ApplyRanked(matches.All, initial);
-            sub.Text = $"{visible.Count:N0} 项   ·   名称或文字 {visible.Count - matches.Similar}   ·   相关画面 {matches.Similar}";
+            sub.Text = $"{visible.Count:N0} 项   ·   名称或文字 {visible.Count - matches.Similar}" + (useClip ? $"   ·   相关画面 {matches.Similar}" : "");
 
         }
         catch (OperationCanceledException) { }

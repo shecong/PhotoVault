@@ -10,15 +10,17 @@ sealed class GalleryViewModel : INotifyPropertyChanged
     public List<Photo> Results { get; private set; } = [];
     public int Source { get; set; }
     public string Query { get; private set; } = "";
+    internal FolderScope? Folder { get; set; }
     public MediaKind Filter { get; set; }
     public Func<Photo, bool> LocalPredicate { get; set; } = _ => true;
     public Func<Photo, bool> CaptureFilter()
     {
         var local = Source == 0 ? LocalPredicate : null;
         var kind = Filter;
-        return p => (local == null || local(p)) && (kind == MediaKind.None || (kind == MediaKind.Video) == p.IsVideo);
+        var folder = Folder?.Source == Source ? Folder : null;
+        return p => (folder == null || folder.Contains(p)) && (local == null || local(p)) && (kind == MediaKind.None || (kind == MediaKind.Video) == p.IsVideo);
     }
-    public bool Included(Photo p) => (Source != 0 || LocalPredicate(p)) &&
+    public bool Included(Photo p) => (Folder?.Source != Source || Folder.Contains(p)) && (Source != 0 || LocalPredicate(p)) &&
         (Filter == MediaKind.None || (Filter == MediaKind.Video) == p.IsVideo);
     public bool Matches(Photo p) => Included(p) && p.Name.Contains(Query, StringComparison.OrdinalIgnoreCase);
 

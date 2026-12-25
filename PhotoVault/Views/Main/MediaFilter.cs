@@ -79,9 +79,30 @@ sealed partial class MainWindow
         {
             if (providers[file.Origin] is PanDrive drive)
                 return new VideoSource((output, progress, ct) => drive.DownloadOriginal(file, output, progress, ct), drive);
+            var access = cloudLife.Token;
+            Action<Stream>? recover = file.Blob != null && file.Thumb == null && !wall.Ready(file)
+                ? data => _ = RecoverVideoCover(github!, repo!, file, data, access) : null;
             return new VideoSource(async (output, progress, ct) =>
-                await output.WriteAsync(await github!.Read(repo!, file.Blob!, ct, progress), ct));
+            {
+                var data = await github!.Read(repo!, file.Blob!, ct, progress);
+                await output.WriteAsync(data, ct);
+                recover?.Invoke(new MemoryStream(data, false));
+            }, OpenStream: file.Blob == null ? null : (ct, received) => github!.OpenVideo(repo!, file, ct, received),
+                OnCompleteFile: recover);
         });
         video.ShowDialog(this);
+    }
+
+    async Task RecoverVideoCover(Cloud client, Library repo, Photo video, Stream data, CancellationToken ct)
+    {
+        try
+        {
+            using (data) await client.CachePlayedVideo(repo, video, data, ct).ConfigureAwait(false);
+            await wall.InvokeAsync(() =>
+            {
+                if (client == cloud && library == repo && !CloudLocked) wall.RefreshMissingCover(video);
+            }, ct);
+        }
+        catch (Exception) { /* A missing preview must never interrupt playback or saving the original. */ }
     }
 }

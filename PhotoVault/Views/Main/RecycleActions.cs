@@ -9,12 +9,8 @@ sealed partial class MainWindow
 
     void SetupRecycle()
     {
-        var bin = Ui.Btn(sidebar, "回收站", "DeleteOutlined", 12, 512, 191, OpenRecycle);
-        sidebar.SizeChanged += (_, _) =>
-        {
-            bin.Top = Math.Min(512, sidebar.Height - 204);
-            indexNote.Visible = bin.Top >= indexNote.Bottom;
-        };
+        recycleButton = Ui.Btn(sidebar, "回收站", "DeleteOutlined", 12, 512, 191, OpenRecycle);
+        sidebar.SizeChanged += (_, _) => PositionRecycle();
         binTimer.Tick += (_, _) => CheckExpiry();
         Shown += (_, _) => { binTimer.Start(); CheckExpiry(); };
         FormClosed += (_, _) => binTimer.Dispose();

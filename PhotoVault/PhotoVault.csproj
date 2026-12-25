@@ -8,10 +8,11 @@
     <!-- The model files and VLC plugin directory must be available as real files. -->
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
     <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
     <ApplicationIcon>Assets/PhotoVault.ico</ApplicationIcon>
-    <Version>1.10.9</Version>
+    <Version>1.11.1</Version>
+    <DefineConstants Condition="'$(PhotoVaultLite)' == 'true'">$(DefineConstants);PHOTOVAULT_LITE</DefineConstants>
     <!-- Public OAuth app identifier for Device Flow. Never put a client secret here. -->
     <GitHubClientId Condition="'$(GitHubClientId)' == ''">Ov23liwdH7SiZ0R0LqSV</GitHubClientId>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -25,9 +26,14 @@
   <ItemGroup>
     <AssemblyMetadata Include="GitHubClientId" Value="$(GitHubClientId)" Condition="'$(GitHubClientId)' != ''" />
     <VlcWindowsX64ExcludeFiles Include="plugins\stream_filter\libprefetch_plugin.dll" />
+    <!-- Escape globs until the VLC package evaluates them in its plugin directory. -->
+    <VlcWindowsX64ExcludeFiles Include="plugins\access_output\%2A;plugins\stream_out\%2A;plugins\mux\%2A" />
+    <VlcWindowsX64ExcludeFiles Include="plugins\access\libaccess_srt_plugin.dll;plugins\access\librist_plugin.dll;plugins\access\libdcp_plugin.dll;plugins\access\libbluray%2A;plugins\access\liblibbluray_plugin.dll;plugins\access\libdvd%2A;plugins\access\libcdda%2A;plugins\access\libvcd%2A;plugins\access\libdshow_plugin.dll;plugins\access\libscreen_plugin.dll" />
+    <VlcWindowsX64ExcludeFiles Include="plugins\codec\libx264%2A;plugins\codec\libx265%2A" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <EmbeddedResource Include="Assets/PhotoVault.ico" LogicalName="PhotoVault.ico" />
-    <Content Include="Assets\ChineseCLIP\model_quantized.onnx;Assets\ChineseCLIP\vocab.txt" Link="Models\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\ChineseCLIP\model_quantized.onnx" Condition="'$(PhotoVaultLite)' != 'true'" Link="Models\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\ChineseCLIP\vocab.txt" Link="Models\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.23.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <PackageReference Include="Sdcb.SimdPaddleOCR" Version="3.0.0" />

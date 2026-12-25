@@ -220,7 +220,9 @@ static class VideoTests
                 if (!video.IsDisposed) throw new Exception("video close timeout");
             }
             TransferTests.VerifyQueue(Clip(45));
-            TransferTests.Verify(directory, Clip(320));
+            var streaming = Clip(320);
+            FolderTests.VerifyStreamingPlayer(streaming);
+            TransferTests.Verify(directory, streaming);
             Console.WriteLine("PASS: local and buffered video playback advanced");
         }
         finally { File.Delete(path); File.Delete(Path.Combine(directory, "appearance.txt")); }

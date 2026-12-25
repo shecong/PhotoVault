@@ -126,6 +126,14 @@ sealed partial class MainWindow
 
     async void ConfirmClearDrive()
     {
+        if (source == 1)
+        {
+            if (Ui.Prompt(this, "清除所有 GitHub 图库在本机保存的缩略图？已显示的画面、登录和仓库原件都会保留。", "清除缓存", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+            using var op = Work.Start("清除 GitHub 缩略图");
+            try { await Task.Run(previews.Clear); if (!IsDisposed && source == 1) status.Text = "已清除本机 GitHub 缩略图缓存"; }
+            catch { if (!IsDisposed) Ui.Prompt(this, "清除失败，请检查缓存目录权限。", "清除缓存"); }
+            return;
+        }
         int n = source;
         if (n is not (2 or 3) || restoring[n] || scans[n] != null || indexing != null) return;
         if (Ui.Prompt(this, $"清除{sources[n]}的本地照片列表、缩略图和扫描范围？\n网盘文件、登录和智能索引都会保留。",

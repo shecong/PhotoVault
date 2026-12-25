@@ -1,7 +1,9 @@
 namespace PhotoVault;
 
 sealed record VideoSource(Func<Stream, IProgress<long>, CancellationToken, Task> Download,
-    PanDrive? Drive = null, Func<CancellationToken, Task>? Verify = null);
+    PanDrive? Drive = null, Func<CancellationToken, Task>? Verify = null,
+    Func<CancellationToken, Action<int>, Task<RangeVideoStream>>? OpenStream = null,
+    Action<Stream>? OnCompleteFile = null);
 
 // Snapshot the exact wall order, including ranked searches and interleaved providers.
 sealed class VideoPlaylist

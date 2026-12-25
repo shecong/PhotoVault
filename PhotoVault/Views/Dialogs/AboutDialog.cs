@@ -13,10 +13,11 @@ sealed class AboutDialog : AppWindow
         var logo = Ui.Brand();
         logo.Bounds = new(28, 24, 75, 75);
         Controls.Add(logo);
-        string edition = AppUpdate.Installed ? "安装版" : "免安装版";
+        string edition = RuntimeAssets.IsLite ? "精简免安装版" : AppUpdate.Installed ? "安装版" : "免安装版";
         Ui.Label(this, "光屿相册", 120, 22, 390, 43, 19, true);
         Ui.Label(this, $"v{GitHubReleases.Current}   ·   Windows x64   ·   {edition}", 122, 65, 405, 32, 10).ForeColor = Ui.Muted;
-        Ui.Label(this, "浏览本地照片和网盘视频，按画面或图中文字搜索，也可以把相机里的照片备份到自己的 GitHub 私有仓库。",
+        Ui.Label(this, !RuntimeAssets.ClipAvailable ? "支持照片、视频和图片文字搜索。将配套的 model_quantized.onnx 放入程序旁的 Models 文件夹，重启后可搜索画面。" :
+            "浏览本地照片和网盘视频，按画面或图中文字搜索，也可以把相机里的照片备份到自己的 GitHub 私有仓库。",
             29, 110, 501, 68, 10);
         Ui.Label(this, "GitHub 更新源", 29, 191, 270, 33, 11, true);
         var repo = new AntdUI.Input { PlaceholderText = GitHubReleases.DefaultRepo, Bounds = new(24, 232, 410, 45), Radius = 9 };

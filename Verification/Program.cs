@@ -17,6 +17,7 @@ class Program
         }
         try
         {
+            if (args.Contains("--folders")) { FolderTests.Verify(sessions.FullName, file); return; }
             if (args.Contains("--device-live")) { DeviceTests.Live(); return; }
             if (args.Contains("--device")) { DeviceTests.Verify(sessions.FullName); return; }
             if (args.Contains("--public")) { PublicTests.Verify(sessions.FullName); return; }
@@ -40,6 +41,7 @@ class Program
             if (args.Contains("--check-qr")) OnlineTests.CheckQr().GetAwaiter().GetResult();
             using var baidu = new DriveLogin(Pandre.Core.PanProvider.Baidu);
             SettingsTests.Verify(sessions.FullName);
+            FolderTests.Verify(sessions.FullName, file);
             SessionTests.Verify(sessions.FullName);
             DeviceTests.Verify(sessions.FullName);
             PublicTests.Verify(sessions.FullName);

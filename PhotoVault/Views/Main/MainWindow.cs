@@ -37,7 +37,8 @@ sealed partial class MainWindow : AppWindow
         Options = GeneralSettings.Read(sessionDirectory);
         wall.Target = Options.Tile;
         gallery.LocalPredicate = Options.LocalPredicate();
-        semantic.Checked = Options.Semantic;
+        semantic.Enabled = RuntimeAssets.ClipAvailable;
+        semantic.Checked = RuntimeAssets.ClipAvailable && Options.Semantic;
         Appearance.Initialize(sessionDirectory);
         Releases = new(sessionDirectory);
         sessions = new DriveSessions(sessionDirectory);
@@ -46,7 +47,7 @@ sealed partial class MainWindow : AppWindow
         StartPosition = FormStartPosition.CenterScreen; MinimumSize = new(940, 720);
         Controls.Add(content); Controls.Add(sidebar);
         sidebar.Controls.Add(Ui.Brand());
-        Ui.Label(sidebar, "光屿相册", 65, 20, 146, 45, 16, true);
+        Ui.Label(sidebar, "光屿相册", 63, 20, 109, 45, 15, true);
         Ui.Label(sidebar, "图库", 24, 97, 166, 25, 9, true).ForeColor = Ui.Muted;
         Ui.Label(sidebar, "在线网盘", 24, 222, 166, 25, 9, true).ForeColor = Ui.Muted;
         string[] icons = ["PictureOutlined", "GithubOutlined", "CloudOutlined", "CloudServerOutlined", "AppstoreOutlined"];
@@ -66,7 +67,7 @@ sealed partial class MainWindow : AppWindow
         sub = Ui.Label(content, "", 31, 70, content.Width - 560, 29, 9);
         sub.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top; sub.ForeColor = Ui.Muted;
         int right = content.Width - 25;
-        search = new() { PlaceholderText = "搜文字或画面", PrefixSvg = "SearchOutlined", Bounds = new(right - 456, 25, 243, 42), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        search = new() { PlaceholderText = RuntimeAssets.ClipAvailable ? "搜文字或画面" : "搜文件名或文字", PrefixSvg = "SearchOutlined", Bounds = new(right - 456, 25, 243, 42), Anchor = AnchorStyles.Top | AnchorStyles.Right };
         content.Controls.Add(search); search.TextChanged += (_, _) => Filter();
         refresh = Ui.Btn(content, "", "ReloadOutlined", right - 207, 26, 44, RefreshSource);
         refresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -87,7 +88,8 @@ sealed partial class MainWindow : AppWindow
         wall.Open = OpenMedia;
         SetupBatch(right);
         SetupDiskScan(right);
-        wall.EmptyAction = () => { if (search.Text.Length > 0) search.Text = ""; else if (source >= 2 && drives[source] != null) { if (scans[source] == null) DriveAction(); } else Import(); };
+        SetupFolderTree();
+        wall.EmptyAction = () => { if (search.Text.Length > 0) search.Text = ""; else if (gallery.Folder != null) CloseFolders(true); else if (source >= 2 && drives[source] != null) { if (scans[source] == null) DriveAction(); } else Import(); };
         AllowDrop = true;
         DragEnter += (_, e) => e.Effect = !busy && (source == 0 || source == 1 && library?.Private == true) && e.Data?.GetDataPresent(DataFormats.FileDrop) == true ? DragDropEffects.Copy : DragDropEffects.None;
         DragDrop += (_, e) => { if (e.Data?.GetData(DataFormats.FileDrop) is string[] paths && source < 2) ImportPaths(paths); };
@@ -101,7 +103,10 @@ sealed partial class MainWindow : AppWindow
         autoIndex.Updated += IndexUpdated;
         recycle = new(gallery, drives, indexPath);
         SetupRecycle();
+        SetupSidebar();
         githubSession = new(sessionDirectory);
+        previews = new(sessionDirectory);
+        Disposed += (_, _) => previews.Dispose();
         Switch(0);
         if (CloudLocked) { cloudLife.Cancel(); identity.Text = "云端已锁定"; return; }
         if (githubSession.Exists || Providers.Any(n =>
@@ -165,6 +170,7 @@ sealed partial class MainWindow : AppWindow
         sidebar.Back = sidebar.BackColor = Ui.Sidebar;
         PaintNavigation(source);
         PaintFilter();
+        folderToggle.DefaultBack = treeOpen ? Ui.Selected : Ui.Pill;
         wall.Arrange();
     }
 
@@ -194,7 +200,8 @@ sealed partial class MainWindow : AppWindow
         if (p.IsVideo && thumb)
         {
             if (p.Blob == null) return Task.Run(() => VideoCover.Read(p.Path) ?? throw new IOException(), ct);
-            if (p.Thumb == null) throw new IOException("没有视频封面");
+            var github = cloud!; var target = library!;
+            return Task.Run(() => github.VideoThumbnail(target, p, ct), ct);
         }
         if (p.Blob != null)
         {
@@ -208,10 +215,12 @@ sealed partial class MainWindow : AppWindow
     void Switch(int n)
     {
         if (CloudLocked && n != 0) return;
+        if (source != n) wall.Reset([]);
+        CloseFolders(false);
         indexing?.Cancel();
         searching?.Cancel();
         featureCache = new();
-        indexNote.Text = "搜索文件名、文字和画面";
+        indexNote.Text = SearchHint;
         if (gallery.Source == AllDrives) catalogs[AllDrives] = [];
         gallery.Source = n;
         wall.ShowSource = n == AllDrives;
@@ -238,6 +247,11 @@ sealed partial class MainWindow : AppWindow
         {
             import.Text = "下载原件";
             import.IconSvg = "DownloadOutlined";
+        }
+        if (n == 1 && library != null)
+        {
+            clearDrive.Visible = clearDrive.Enabled = true;
+            status.Width = content.Width - 345;
         }
         navFooter.Text = n == 1 ? "切换仓库" : "打开文件夹";
         status.Text = n switch { 0 => "双击预览   ·   可拖入照片、视频或文件夹", 1 when cloud?.Anonymous == true => cloud.GuestStatus, 1 when library?.Private == false => "公开只读   ·   双击预览并下载", _ => "仅手动上传选中的文件   ·   双击预览并下载" };
@@ -266,6 +280,12 @@ sealed partial class MainWindow : AppWindow
             wall.EmptyText = "没有符合筛选条件的项目";
             wall.EmptyHint = "点击上方「筛选」调整显示条件，或切换到「全部」";
         }
+        if (gallery.Folder != null && visible.Count == 0 && q == "")
+        {
+            wall.EmptyText = "此目录下没有符合筛选条件的文件";
+            wall.EmptyHint = "选择其他目录或切换到“全部”";
+        }
+        RefreshFolders();
         SearchContent();
     }
     internal async void Navigate(int n)

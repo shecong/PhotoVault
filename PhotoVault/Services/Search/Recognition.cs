@@ -11,7 +11,7 @@ namespace PhotoVault;
 sealed class Recognition : IDisposable
 {
     const int Side = 224;
-    readonly InferenceSession model;
+    readonly InferenceSession? model;
     readonly Dictionary<string, int> vocab = new();
     readonly Lazy<PaddleOcrAll> ocr = new(() => PaddleOcrAll.LoadAsync(ChineseV6SmallModels.Default,
         new PaddleOcrOptions
@@ -23,11 +23,18 @@ sealed class Recognition : IDisposable
 
     public Recognition()
     {
+        if (!RuntimeAssets.ClipAvailable) return;
+        // Verify the optional external model before ONNX Runtime parses it. The bundled
+        // model is always used in the standard build, regardless of adjacent files.
+        using var external = RuntimeAssets.IsLite ? File.OpenRead(RuntimeAssets.ModelPath) : null;
+        if (external != null && Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(external)) !=
+            "A2C2849329EAFB24100ACEC5A9421A39F8CB445296444C5C98855B69E5E7A751")
+            throw new InvalidDataException("外置画面模型校验失败，请检查 Models 目录。");
         var dir = Path.Combine(RuntimeAssets.DirectoryPath, "Models");
         int i = 0;
         foreach (string word in File.ReadLines(Path.Combine(dir, "vocab.txt"))) vocab.TryAdd(word, i++);
         using var options = new SessionOptions { IntraOpNumThreads = 2, InterOpNumThreads = 1 };
-        model = new(Path.Combine(dir, "model_quantized.onnx"), options);
+        model = new(RuntimeAssets.ModelPath, options);
     }
 
     // Chinese BERT WordPiece, with space for CLS and SEP in the 52-token context.
@@ -66,7 +73,7 @@ sealed class Recognition : IDisposable
             NamedOnnxValue.CreateFromTensor("attention_mask", new DenseTensor<long>(Enumerable.Repeat(1L, ids.Length).ToArray(), [1, ids.Length])),
             NamedOnnxValue.CreateFromTensor("pixel_values", new DenseTensor<float>(rgb, [1, 3, Side, Side]))
         };
-        using var output = model.Run(inputs, new[] { query == null ? "image_embeds" : "text_embeds" });
+        using var output = model!.Run(inputs, new[] { query == null ? "image_embeds" : "text_embeds" });
         var vector = output.Single().AsTensor<float>().ToArray();
         var length = MathF.Sqrt(vector.Sum(x => x * x));
         if (vector.Length != 512 || !(length > 0)) throw new InvalidDataException("无效的模型输出");
@@ -74,7 +81,7 @@ sealed class Recognition : IDisposable
         return vector;
     }
 
-    public float[] Query(string text) => Encode(text[..Math.Min(256, text.Length)], new float[3 * Side * Side]);
+    public float[] Query(string text) => model == null ? [] : Encode(text[..Math.Min(256, text.Length)], new float[3 * Side * Side]);
 
     static byte[] Bgr(Bitmap image, out int stride)
     {
@@ -92,6 +99,14 @@ sealed class Recognition : IDisposable
     public Features Analyze(byte[] bytes, CancellationToken ct)
     {
         using var image = Images.Decode(bytes, 1600, default).Item1;
+        float[] vector = model == null ? [] : EncodeImage(image, ct);
+        ct.ThrowIfCancellationRequested();
+        var text = ocr.Value.Run(Bgr(image, out int stride), image.Width, image.Height, stride).Text;
+        return new(Compact(text), vector);
+    }
+
+    float[] EncodeImage(Bitmap image, CancellationToken ct)
+    {
         using var resized = new Bitmap(Side, Side);
         using (var g = Graphics.FromImage(resized))
         {
@@ -106,15 +121,12 @@ sealed class Recognition : IDisposable
                 for (int x = 0; x < Side; x++)
                     rgb[(c * Side + y) * Side + x] = (pixel[y * pitch + 3 * x + 2 - c] / 255f - mean[c]) / std[c];
         ct.ThrowIfCancellationRequested();
-        var vector = Encode(null, rgb);
-        ct.ThrowIfCancellationRequested();
-        var text = ocr.Value.Run(Bgr(image, out int stride), image.Width, image.Height, stride).Text;
-        return new(Compact(text), vector);
+        return Encode(null, rgb);
     }
     public static string Compact(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
     public void Dispose()
     {
         if (ocr.IsValueCreated) ocr.Value.Dispose();
-        model.Dispose();
+        model?.Dispose();
     }
 }

@@ -21,7 +21,7 @@ sealed class SettingsDialog : AppWindow
         Ui.Label(this, "回收站保留天数", 316, 67, 149, 36);
         var days = new AntdUI.InputNumber { Bounds = new(466, 63, 115, 44), Minimum = 1, Maximum = 365,
             AlwaysShowControl = true, WheelModifyEnabled = false, Value = main.recycle.Days };
-        var semantic = new AntdUI.Checkbox { Text = "搜索时同时匹配画面", Bounds = new(22, 115, 270, 34), Checked = settings.Semantic };
+        var semantic = new AntdUI.Checkbox { Text = RuntimeAssets.ClipAvailable ? "搜索时同时匹配画面" : "未加载画面模型", Bounds = new(22, 115, 270, 34), Enabled = RuntimeAssets.ClipAvailable, Checked = RuntimeAssets.ClipAvailable && settings.Semantic };
         var restore = new AntdUI.Checkbox { Text = "启动时打开缓存照片墙", Bounds = new(310, 115, 275, 34), Checked = settings.RestoreWall };
         var recursive = new AntdUI.Checkbox { Text = "网盘扫描默认包含子文件夹", Bounds = new(22, 158, 300, 34), Checked = settings.Recursive };
         Controls.AddRange([sizes, days, semantic, restore, recursive]);
@@ -35,7 +35,7 @@ sealed class SettingsDialog : AppWindow
             {
                 working = true;
                 using var task = Work.Start("保存设置");
-                await main.ApplySettings(settings with { Tile = values[sizes.SelectedIndex], Semantic = semantic.Checked, RestoreWall = restore.Checked, Recursive = recursive.Checked }, (int)days.Value);
+                await main.ApplySettings(settings with { Tile = values[sizes.SelectedIndex], Semantic = semantic.Enabled ? semantic.Checked : settings.Semantic, RestoreWall = restore.Checked, Recursive = recursive.Checked }, (int)days.Value);
                 result.Text = "设置已保存。新的保留天数仅对之后移入的项目生效。";
             }
             catch { result.Text = "保存失败，请检查本地写入权限。"; }

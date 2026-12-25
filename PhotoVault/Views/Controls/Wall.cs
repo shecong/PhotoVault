@@ -8,13 +8,14 @@ sealed partial class Wall : ScrollableControl
     readonly Dictionary<Photo, (int Index, CancellationTokenSource Request)> pending = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<Photo, LinkedListNode<Photo>> positions = new(ReferenceEqualityComparer.Instance);
     readonly LinkedList<Photo> recent = new();
-    readonly SemaphoreSlim slots = new(8);
+    readonly SemaphoreSlim slots = new(8), githubFrames = new(Math.Clamp(Environment.ProcessorCount / 2, 2, 4));
     readonly SemaphoreSlim decoders = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 3));
     List<Photo> photos = [];
     int previousStart = -1, previousEnd = -1;
     long pixels;
     public Bitmap? CopyPreview(Photo p) => cache.TryGetValue(p, out var image) ? image?.Clone() as Bitmap : null;
     public Func<Photo, CancellationToken, Task<byte[]>> LoadBytes = null!;
+    internal (GitHubPreviews Store, string Scope)? GitHubCache;
     public Action<int>? Open;
     internal bool ShowSource;
     internal Action<Graphics, Rectangle, Photo>? DrawCaption;
@@ -63,6 +64,7 @@ sealed partial class Wall : ScrollableControl
     int cols, side;
     public Wall()
     {
+        SetupCaptions();
         AutoScroll = true; DoubleBuffered = true; BackColor = Color.White;
         Resize += (_, _) => Arrange();
         MouseDoubleClick += (_, e) => { int i = Index(e.Location); if (Selection == null && i >= 0) Open?.Invoke(i); };
@@ -102,8 +104,17 @@ sealed partial class Wall : ScrollableControl
             bitmap.Dispose();
         }
     }
+    internal void RefreshMissingCover(Photo item)
+    {
+        if (cache.TryGetValue(item, out var current) && current == null)
+        {
+            Drop(item);
+            Invalidate();
+        }
+    }
     public void ClearCloudCache()
     {
+        HideFilename();
         static bool Online(Photo p) => p.Blob != null || p.Origin != 0;
         foreach (var p in pending.Keys.Where(Online).ToArray()) Cancel(p);
         foreach (var p in recent.Where(Online).ToArray()) Drop(p);
@@ -112,6 +123,7 @@ sealed partial class Wall : ScrollableControl
 
     public void ClearCache()
     {
+        HideFilename();
         foreach (var p in pending.Keys.ToArray()) Cancel(p);
         while (recent.First != null) Drop(recent.First.Value);
     }
@@ -157,6 +169,7 @@ sealed partial class Wall : ScrollableControl
             ClearCache();
             foreach (var mark in watermarks.Values) mark.Dispose();
             watermarks.Clear();
+            hoverDelay.Dispose(); filenameTip.Dispose(); captionFont.Dispose(); captionFormat.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -171,6 +184,7 @@ sealed partial class Wall : ScrollableControl
     }
     public void Arrange()
     {
+        HideFilename();
         int width = GridWidth;
         cols = ColumnsFor(Target); side = Math.Max(1, width / cols);
         AutoScrollMinSize = new(0, (photos.Count + cols - 1) / cols * side);
@@ -188,16 +202,44 @@ sealed partial class Wall : ScrollableControl
         Bitmap? image = null;
         try
         {
-            await slots.WaitAsync(ct);
-            try
+            var persistent = p.Origin == 0 && p.Blob != null ? GitHubCache : null;
+            byte[]? key = persistent is { } disk ? GitHubPreviews.Key(disk.Scope, p) : null;
+            int epoch = persistent?.Store.Generation ?? 0;
+            if (persistent is { } hit)
             {
-                ct.ThrowIfCancellationRequested();
-                var bytes = await LoadBytes(p, ct);
-                await decoders.WaitAsync(ct);
-                try { image = await Task.Run(() => Images.Thumbnail(bytes), ct); }
+                // Disk hits have their own fast path. Don't queue cached tiles behind slow video requests.
+                if (await Task.Run(() => hit.Store.Read(key!), ct) is { } saved)
+                {
+                    await decoders.WaitAsync(ct);
+                    try { image = await Task.Run(() => Images.Thumbnail(saved), ct); }
+                    catch (Exception) when (!ct.IsCancellationRequested) { }
+                    finally { decoders.Release(); }
+                }
+            }
+            if (image == null)
+            {
+                var workers = p.IsVideo && p.Origin == 0 && p.Blob != null && p.Thumb == null ? githubFrames : slots;
+                await workers.WaitAsync(ct);
+                byte[] bytes;
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    bytes = await LoadBytes(p, ct);
+                    await decoders.WaitAsync(ct);
+                }
+                finally { workers.Release(); }
+                try
+                {
+                    image = await Task.Run(() =>
+                    {
+                        var decoded = Images.Thumbnail(bytes);
+                        if (persistent is { } target)
+                            target.Store.Write(key!, decoded, p.IsVideo || bytes is [255, 216, ..], epoch, ct);
+                        return decoded;
+                    }, ct);
+                }
                 finally { decoders.Release(); }
             }
-            finally { slots.Release(); }
         }
         catch (Exception) { /* Failed tiles can be retried by opening the original or refreshing. */ }
         if (ct.IsCancellationRequested) { image?.Dispose(); return; }
@@ -242,6 +284,7 @@ sealed partial class Wall : ScrollableControl
         int end = Math.Min(photos.Count, ((scroll + Height) / side + 1) * cols);
         if (start != previousStart || end != previousEnd)
         {
+            if (previousStart >= 0 && previousStart != start) HideFilename();
             previousStart = start; previousEnd = end;
             foreach (var pair in pending.ToArray())
                 if (pair.Value.Index < start || pair.Value.Index >= end) Cancel(pair.Key);
@@ -253,6 +296,7 @@ sealed partial class Wall : ScrollableControl
             var rect = Tile(i);
             if (rect.Width <= 0 || !rect.IntersectsWith(e.ClipRectangle)) continue;
             var p = photos[i];
+            bool broken = DrawCaption == null && LocalMediaProbe.Get(p) == ProbeResult.Unreadable;
             if (cache.TryGetValue(p, out var bmp) && bmp != null)
             {
                 int s = Math.Min(bmp.Width, bmp.Height);
@@ -263,12 +307,12 @@ sealed partial class Wall : ScrollableControl
                 using var placeholder = new SolidBrush(Ui.Pill);
                 e.Graphics.FillRectangle(placeholder, rect);
                 if (!cache.ContainsKey(p)) Fetch(p, i);
-                else TextRenderer.DrawText(e.Graphics, (p.IsVideo ? "" : "无法预览\n") + p.Name, Font, rect, Ui.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                else TextRenderer.DrawText(e.Graphics, p.IsVideo ? "暂无封面" : "无法预览", Font, rect, Ui.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             }
             if (ShowSource && p.Origin is 2 or 3)
                 DrawWatermark(e.Graphics, rect, bmp, p.Origin);
             if (DrawCaption != null) DrawCaption(e.Graphics, rect, p);
-            else if (LocalMediaProbe.Get(p) == ProbeResult.Unreadable)
+            else if (broken)
             {
                 var error = new Rectangle(rect.Left + 4, rect.Bottom - 28, Math.Min(rect.Width - 8, 82), 23);
                 using var background = new SolidBrush(Color.FromArgb(190, 120, 36, 36));
@@ -276,13 +320,7 @@ sealed partial class Wall : ScrollableControl
                 TextRenderer.DrawText(e.Graphics, p.IsVideo ? "无法播放" : "无法加载", Font, error, Color.White,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
-            else if (p.IsVideo)
-            {
-                var badge = new Rectangle(rect.Left + 5, rect.Bottom - 28, 61, 23);
-                using var shade = new SolidBrush(Color.FromArgb(175, 18, 22, 29));
-                e.Graphics.FillRectangle(shade, badge);
-                TextRenderer.DrawText(e.Graphics, "▶ 视频", Font, badge, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            }
+            PaintFilename(e.Graphics, rect, p, DrawCaption != null || broken);
             if (Selection != null)
             {
                 bool selected = Selection.Contains(p);

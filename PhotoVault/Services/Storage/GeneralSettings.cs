@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace PhotoVault;
 
 sealed record GeneralSettings(int Tile = Wall.Medium, bool Semantic = true, bool RestoreWall = true, bool Recursive = true,
-    bool HideSmall = true, int SmallLimit = 256, bool HideVideoTypes = true, string VideoTypes = "ts", bool HideUnreadable = false)
+    bool HideSmall = true, int SmallLimit = 256, bool HideVideoTypes = true, string VideoTypes = "ts", bool HideUnreadable = false, bool CompactSidebar = false)
 {
     public static string[] Extensions(string? value) => (value ?? "").Split([',', '，', ' ', ';', '；', '\t'],
         StringSplitOptions.RemoveEmptyEntries).Select(x => x.TrimStart('.').ToLowerInvariant()).Distinct().ToArray();

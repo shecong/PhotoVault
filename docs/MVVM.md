@@ -1,4 +1,4 @@
-# 光屿相册 1.10.9 源码结构
+# 光屿相册 1.11.1 源码结构
 
 WinForms 和 AntdUI 负责显示与交互。主界面通过 INotifyPropertyChanged 观察图库结果，扫描和索引通过事件通知增量变化。ViewModels 和 Services 不持有窗口、控件或对话框。
 
@@ -18,6 +18,9 @@ WinForms 和 AntdUI 负责显示与交互。主界面通过 INotifyPropertyChang
 
 ## 数据流程
 
+- Sidebar 管理主导航宽度和图标提示。Wall.Captions 负责卡片文件名与悬停提示。GitHubPreviews 先从本地加密缓存加载缩略图，未命中再取远端数据。
+- GitHub 与网盘视频通过 RangeVideoStream 和 PlaybackInput 把媒体数据交给 VLC。VideoSource 将在线播放与原件另存分开，切换和关闭时取消旧任务。
+
 - DriveSyncViewModel 从后台通道分批接收已选目录中的媒体数据，GalleryViewModel 维护当前列表和筛选结果。只有完整扫描成功才比较删除项。
 - DriveCache 在缩略图落盘后发出通知。IndexViewModel 读取就绪记录，复用已存在的特征，缺失时通过 Recognition 识别。提交时再检查文件版本，避免慢任务把删除项重新写回。
 - 查询先按媒体类型过滤，再匹配名称和文字，最后追加语义结果。搜索、手动索引和自动索引共享推理信号量。
@@ -27,7 +30,9 @@ WinForms 和 AntdUI 负责显示与交互。主界面通过 INotifyPropertyChang
 
 GalleryViewModel 从百度和夸克的独立目录生成合并视图，Photo.Origin 决定预览、搜索与下载使用的账号。DeletionViewModel 按来源分组，DriveDeletion 负责在线核对和删除。RecycleStore 按登录会话加密保存 移除记录和独立到期时间（默认 3 天），写入成功后清理对应缓存和索引。还原和到期处理共享互斥锁。同步删除提交前先标记待核实，避免程序异常退出后重复删除。
 
-GitHubDeviceLogin 负责申请设备码、轮询授权和续期。GitHubDevicePrompt 负责复制短码和打开系统浏览器。Cloud.Authorization 为同一账号的并发请求共享一次续期。GitHubSession 使用 Windows DPAPI 分开保存账号与公开图库地址。Cloud.Public 负责免登录读取、仓库版本定位和限额提示。
+GitHubDeviceLogin 负责设备码和续期。GitHubDevicePrompt 负责复制短码并打开浏览器。GitHubSession 用 DPAPI 分开保存登录和公开仓库信息。Cloud.Public 管理公开仓库读取及限额提示。
+
+FolderIndex 从已加载的文件路径建立目录索引，GalleryViewModel 在媒体类型、文件名和智能搜索中共享目录条件。FolderTree 负责目录节点按需展开。Cloud.Video 管理 GitHub 封面的读取和缓存，VideoFrame 使用 LibVLC 在后台提取画面。
 
 回收站复用 Wall、Preview 和 VideoPreview。BinReader 只在需要时更新失效缩略图地址，同一目录共享查询任务。回收站的文件引用与正常图库隔离。手动彻底删除和到期删除都由 DeletionViewModel 调用同一个文件身份核对与结果确认流程。
 

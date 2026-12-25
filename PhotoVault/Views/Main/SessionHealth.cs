@@ -12,7 +12,7 @@ sealed partial class MainWindow
     void SetExpired(int n, bool value)
     {
         expired[n] = value;
-        nav[n].Text = value ? sources[n] + "  已失效" : sources[n];
+        SideText(nav[n], value ? sources[n] + "  已失效" : sources[n]);
         nav[n].Font = Ui.Font(value ? 9 : 10);
         PaintNavigation(source);
         try
