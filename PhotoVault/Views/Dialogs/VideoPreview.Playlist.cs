@@ -85,7 +85,7 @@ sealed partial class VideoPreview
             }
             else await current.Prepare();
             ct.ThrowIfCancellationRequested();
-            save.Enabled = true;
+            save.Enabled = canSave;
             engine ??= await Task.Run(() =>
             {
                 RuntimeAssets.InitializeVideo();
@@ -165,7 +165,7 @@ sealed partial class VideoPreview
 
     async void SaveCurrent()
     {
-        if (closing || saving || model == null) return;
+        if (!canSave || closing || saving || model == null) return;
         saving = true;
         save.Enabled = false;
         UpdateNavigation();

@@ -15,18 +15,18 @@ sealed class RangeVideoStream : Stream
     long length, offset;
     readonly Action<int>? received;
 
-    RangeVideoStream(long size, Func<long, long, CancellationToken, Task<HttpResponseMessage>> request, CancellationToken ct, Action<int>? received)
+    RangeVideoStream(long size, Func<long, long, CancellationToken, Task<HttpResponseMessage>> request, CancellationToken ct, Action<int>? received, CancellationToken session)
     {
         this.received = received;
         length = size;
         this.request = request;
-        life = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        life = CancellationTokenSource.CreateLinkedTokenSource(ct, session);
     }
 
     public static async Task<RangeVideoStream> Open(long size,
-        Func<long, long, CancellationToken, Task<HttpResponseMessage>> request, CancellationToken ct, Action<int>? received = null, bool bufferSequential = false)
+        Func<long, long, CancellationToken, Task<HttpResponseMessage>> request, CancellationToken ct, Action<int>? received = null, bool bufferSequential = false, CancellationToken session = default)
     {
-        var stream = new RangeVideoStream(size, request, ct, received);
+        var stream = new RangeVideoStream(size, request, ct, received, session);
         try
         {
             await stream.Load(0).ConfigureAwait(false);

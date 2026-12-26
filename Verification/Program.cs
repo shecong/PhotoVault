@@ -17,6 +17,7 @@ class Program
         }
         try
         {
+            if (args.Contains("--private")) { PrivateSpaceTests.Verify(sessions.FullName, file); return; }
             if (args.Contains("--folders")) { FolderTests.Verify(sessions.FullName, file); return; }
             if (args.Contains("--device-live")) { DeviceTests.Live(); return; }
             if (args.Contains("--device")) { DeviceTests.Verify(sessions.FullName); return; }

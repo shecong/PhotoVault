@@ -3,23 +3,23 @@
 </p>
 <h1 align="center">光屿相册 · PhotoVault</h1>
 <p align="center">在 Windows 上翻看电脑和网盘里的照片，也能用一句话找回记忆中的画面。</p>
-<p align="center"><strong>v1.11.1</strong>　·　Windows x64　·　百度网盘 / 夸克网盘 / GitHub</p>
+<p align="center"><strong>v1.11.4</strong>　·　Windows x64　·　百度网盘 / 夸克网盘 / GitHub</p>
 
 上次旅行的照片，一半存在相机卡里，另一半散在两个网盘。你记得那天拍了海边的落日，却想不起文件名，也不知道该翻哪个文件夹。
 
 用光屿相册，你可以把两个网盘里选好的相册放在同一面照片墙上，搜「海边的落日」，双击看大图，再把喜欢的几张原图一起下载。想给相机里的照片多留一份备份，也可以手动上传到自己的 GitHub 私有仓库。
 
-## 下载 v1.11.1
+## 下载正式版 v1.11.4
 
 Windows 10 / 11 x64 用户任选一个版本即可。三个版本都内置 .NET 运行时、播放器和离线文字识别，首次启动会解压组件到本机缓存。
 
 | 下载 | 大小 | 功能 |
 | --- | ---: | --- |
-| [安装版](https://github.com/shecong/PhotoVault/releases/download/v1.11.1/PhotoVault-v1.11.1-win-x64-Setup.exe) | 330.9 MiB | 按向导安装，包含画面搜索模型 |
-| [免安装版](https://github.com/shecong/PhotoVault/releases/download/v1.11.1/PhotoVault-v1.11.1-win-x64-Portable.exe) | 328.7 MiB | 直接运行，包含画面搜索模型 |
-| [Lite 精简版](https://github.com/shecong/PhotoVault/releases/download/v1.11.1/PhotoVault-v1.11.1-win-x64-Lite.exe) | 146.7 MiB | 直接运行，保留文件名与图片文字搜索，画面模型可选 |
+| [安装版](https://github.com/shecong/PhotoVault/releases/download/v1.11.4/PhotoVault-v1.11.4-win-x64-Setup.exe) | 331.0 MiB | 按向导安装，包含画面搜索模型 |
+| [免安装版](https://github.com/shecong/PhotoVault/releases/download/v1.11.4/PhotoVault-v1.11.4-win-x64-Portable.exe) | 328.8 MiB | 直接运行，包含画面搜索模型 |
+| [Lite 精简版](https://github.com/shecong/PhotoVault/releases/download/v1.11.4/PhotoVault-v1.11.4-win-x64-Lite.exe) | 约 147 MiB | 直接运行，保留文件名与图片文字搜索，画面模型可选 |
 
-Lite 也能按场景搜索。把配套的 [model_quantized.onnx](https://github.com/shecong/PhotoVault/blob/v1.11.1/PhotoVault/Assets/ChineseCLIP/model_quantized.onnx) 下载到程序旁的 `Models` 文件夹，重启后为旧照片补建智能索引。详见[智能搜索说明](./docs/智能搜索.md)。
+Lite 也能按场景搜索。把配套的 [model_quantized.onnx](https://github.com/shecong/PhotoVault/blob/v1.11.4/PhotoVault/Assets/ChineseCLIP/model_quantized.onnx) 下载到程序旁的 `Models` 文件夹，重启后为旧照片补建智能索引。详见[智能搜索说明](./docs/智能搜索.md)。
 
 [查看最新正式版和更新说明](https://github.com/shecong/PhotoVault/releases/latest)
 
@@ -78,7 +78,19 @@ Lite 也能按场景搜索。把配套的 [model_quantized.onnx](https://github.
 
 扫描到的内容会陆续出现在照片墙上，随时可以取消，已经找到的项目会保留。下次打开时先显示本机缓存。手机刚传了新照片？点右上角的刷新按钮，软件会检查已选目录，更新有变化的项目。
 
-**想一次看全？** 分别选择两个网盘的根目录并包含子文件夹，再切到「全部网盘」。目前支持已授权的普通目录，暂不支持隐藏空间。
+**想一次看全？** 分别选择两个网盘的根目录并包含子文件夹，再切到「全部网盘」。这里仅汇总普通目录。
+
+### 单独浏览百度隐藏空间和夸克隐私空间（实验性功能）
+
+打开网盘页的「目录」，选择带锁的「隐藏空间」或「隐私空间」分支。也可从「选择扫描」或对应网盘页右下角进入。输入本人的网盘二级密码。如果百度要求额外验证（-20），请在弹窗里手动填写图形验证码。看不清时可以点「换一张」。
+
+v1.11.4 会在这次验证期间保留百度更新的临时会话信息。如果仍无法进入，请查看红字中的步骤和错误码。比如「提交验证码」和「读取目录」表示不同阶段，可以对照[百度验证提示](./docs/网盘授权调研.md#百度提示额外验证)。反馈时只需步骤和错误码。
+
+验证成功后自行选择目录并开始扫描。支持文件名搜索、按目录和媒体类型筛选、缩放、原图预览和视频分段播放。取消扫描保留已找到的内容，重新扫描替换本次结果。隐私内容不进入普通缓存、搜索、智能索引或回收站。关闭窗口、点击「立即上锁」、锁定 Windows 或解锁满 15 分钟后需要重新验证。
+
+右键单项或点击「批量选择」可删除。默认只从本次照片墙移除，能在重新扫描或上锁前撤销。勾选同步删除并确认后才会请求删除网盘原件。**[百度隐藏空间删除无法恢复](https://help.baidu.com/question2?class=233&id=1001994&prod_id=29)。** 夸克也请按无法恢复处理。首次使用请仅用有备份的测试文件验证。
+
+这项功能使用社区记录的网盘接口，密码通过 HTTPS 直接提交给对应网盘，光屿相册不保存二级密码。真实账号兼容性待验证，尤其是百度可能拒绝扫码会话。详见[在线验证方式与限制](./docs/网盘授权调研.md#隐私空间在线预览)。
 
 ## 记得画面，还是记得图上的字？
 

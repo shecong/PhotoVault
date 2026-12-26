@@ -11,7 +11,7 @@
     <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
     <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
     <ApplicationIcon>Assets/PhotoVault.ico</ApplicationIcon>
-    <Version>1.11.1</Version>
+    <Version>1.11.4</Version>
     <DefineConstants Condition="'$(PhotoVaultLite)' == 'true'">$(DefineConstants);PHOTOVAULT_LITE</DefineConstants>
     <!-- Public OAuth app identifier for Device Flow. Never put a client secret here. -->
     <GitHubClientId Condition="'$(GitHubClientId)' == ''">Ov23liwdH7SiZ0R0LqSV</GitHubClientId>

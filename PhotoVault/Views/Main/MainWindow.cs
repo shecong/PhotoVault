@@ -81,6 +81,8 @@ sealed partial class MainWindow : AppWindow
         navFooter = browse;
         clearDrive = Ui.Btn(content, "清除缓存", "DeleteOutlined", right - 282, content.Height - 46, 137, ConfirmClearDrive);
         clearDrive.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+        privateSpace = Ui.Btn(content, "隐私空间", "LockOutlined", right - 424, content.Height - 46, 137, OpenPrivateSpace);
+        privateSpace.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
         wall.Bounds = new(30, 116, content.Width - 42, content.Height - 169);
         wall.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
         content.Controls.Add(wall);
@@ -228,6 +230,7 @@ sealed partial class MainWindow : AppWindow
         batch.Visible = true;
         ShowIndexMode();
         clearDrive.Visible = false;
+        privateSpace.Visible = false;
         scanDisk.Visible = localFilter.Visible = n == 0;
         sub.Width = content.Width - (n == 0 ? 650 : 560);
         status.Width = content.Width - (n == 0 ? 345 : 211);

@@ -16,6 +16,7 @@ sealed partial class MainWindow
     readonly Font narrowTitle = Ui.Font(15, true);
     Font regularTitle = null!;
     internal AntdUI.Tree FolderTree => folderTree;
+    internal sealed record PrivateBranch(int Provider);
 
     void SetupFolderTree()
     {
@@ -33,7 +34,19 @@ sealed partial class MainWindow
         };
         folderTree.SelectChanged += (_, _) =>
         {
-            if (renderingTree || folderTree.SelectItem?.Tag is not FolderIndex.Node node) return;
+            if (renderingTree) return;
+            if (folderTree.SelectItem?.Tag is PrivateBranch branch)
+            {
+                var original = source;
+                BeginInvoke(() =>
+                {
+                    if (!treeOpen || IsDisposed || original != source || !Equals(folderTree.SelectItem?.Tag, branch)) return;
+                    OpenPrivateSpace(branch.Provider);
+                    if (!IsDisposed && treeOpen && original == source) { indexed = default; RefreshFolders(); }
+                });
+                return;
+            }
+            if (folderTree.SelectItem?.Tag is not FolderIndex.Node node) return;
             if (gallery.Folder == node.Scope) return;
             if (wall.Selection != null) EndSelection();
             gallery.Folder = node.Scope;
@@ -117,7 +130,7 @@ sealed partial class MainWindow
         finally { if (treeJob == job) treeJob = null; }
     }
 
-    static AntdUI.TreeItem FolderItem(FolderIndex.Node node)
+    internal static AntdUI.TreeItem FolderItem(FolderIndex.Node node)
     {
         var item = new AntdUI.TreeItem($"{node.Name}   {node.Count:N0}")
         {
@@ -127,7 +140,7 @@ sealed partial class MainWindow
         return item;
     }
 
-    static void Populate(AntdUI.TreeItem item, FolderIndex.Node node)
+    internal static void Populate(AntdUI.TreeItem item, FolderIndex.Node node)
     {
         item.Sub.Clear();
         foreach (var child in node.Children.Values.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -140,6 +153,13 @@ sealed partial class MainWindow
         try
         {
             folderTree.Items.Clear();
+            foreach (var n in Providers)
+            {
+                if ((source != n && source != AllDrives) || drives[n] is not PanDrive) continue;
+                var caption = source == AllDrives ? n == 2 ? "百度隐藏空间" : "夸克隐私空间" :
+                    n == 2 ? "隐藏空间" : "隐私空间";
+                folderTree.Items.Add(new AntdUI.TreeItem(caption) { Tag = new PrivateBranch(n), IconSvg = "LockOutlined" });
+            }
             var root = FolderItem(index.Root);
             folderTree.Items.Add(root);
             var selected = root;

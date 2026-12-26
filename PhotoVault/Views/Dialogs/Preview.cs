@@ -11,8 +11,10 @@ sealed class Preview : AppWindow
     readonly List<Photo> list;
     readonly Func<Photo, CancellationToken, Task<byte[]>> read;
     readonly Func<Photo, Bitmap?>? thumbnail;
-    public Preview(List<Photo> photos, int start, Func<Photo, CancellationToken, Task<byte[]>> loader, Func<Photo, Bitmap?>? thumbnail = null)
+    readonly bool canSave;
+    public Preview(List<Photo> photos, int start, Func<Photo, CancellationToken, Task<byte[]>> loader, Func<Photo, Bitmap?>? thumbnail = null, bool canSave = true)
     {
+        this.canSave = canSave;
         list = photos; index = start; read = loader; this.thumbnail = thumbnail;
         StartPosition = FormStartPosition.CenterParent; SetContentSize(1000, 700); MinimumSize = new(710, 480);
         BackColor = Color.FromArgb(20, 21, 24); KeyPreview = true;
@@ -23,6 +25,7 @@ sealed class Preview : AppWindow
         info = Ui.Label(this, "", 130, 637, 707, 52, 9); info.ForeColor = Ui.Ink; info.Anchor = AnchorStyles.Left | AnchorStyles.Bottom | AnchorStyles.Right;
         save = Ui.Btn(this, photos[start].Blob == null ? "另存为" : "下载原图", "DownloadOutlined", 841, 644, 144, Save, true);
         save.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+        save.Visible = canSave;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); if (e.KeyCode == Keys.Left) MoveBy(-1); if (e.KeyCode == Keys.Right) MoveBy(1); };
         Shown += (_, _) => MoveBy(0);
         FormClosed += (_, _) => { current.Cancel(); image.Image?.Dispose(); data = null; };
@@ -40,9 +43,9 @@ sealed class Preview : AppWindow
             var bytes = await read(p, ct);
             var (bitmap, details, _) = await Task.Run(() => Images.Decode(bytes, 6000, p.Date), ct);
             if (ct.IsCancellationRequested) { bitmap.Dispose(); return; }
-            data = bytes; image.Image?.Dispose(); image.Image = bitmap; info.Text = details; save.Enabled = true;
+            data = canSave ? bytes : null; image.Image?.Dispose(); image.Image = bitmap; info.Text = details; save.Enabled = canSave;
         }
-        catch (Exception ex) { if (!ct.IsCancellationRequested) info.Text = "预览失败，请检查图片格式和连接。" + ex.Message; }
+        catch (Exception ex) { if (!ct.IsCancellationRequested) info.Text = "预览失败，请检查图片格式和连接。" + (canSave ? ex.Message : ""); }
     }
     async void Save()
     {

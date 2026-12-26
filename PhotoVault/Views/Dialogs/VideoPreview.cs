@@ -42,8 +42,10 @@ sealed partial class VideoPreview : AppWindow
     public VideoPreview(Photo p, Func<Stream, IProgress<long>, CancellationToken, Task> download, PanDrive? drive = null)
         : this(new VideoPlaylist([p], 0), _ => new VideoSource(download, drive)) { }
 
-    internal VideoPreview(VideoPlaylist playlist, Func<Photo, VideoSource> resolve)
+    readonly bool canSave;
+    internal VideoPreview(VideoPlaylist playlist, Func<Photo, VideoSource> resolve, bool canSave = true)
     {
+        this.canSave = canSave;
         this.playlist = playlist;
         this.resolve = resolve;
         Text = item.Name; BackColor = Color.FromArgb(22, 23, 26); SetContentSize(960, 620);
@@ -85,6 +87,7 @@ sealed partial class VideoPreview : AppWindow
         Bar.Controls.Add(note);
         Bar.ClientSizeChanged += (_, _) => LayoutCaption();
         save = Bar.AddButton(837, "另存为", "DownloadOutlined", SaveCurrent);
+        save.Visible = canSave;
         save.Enabled = false;
         screen.MouseDown += VideoMouseDown;
         singleClick.Tick += (_, _) =>

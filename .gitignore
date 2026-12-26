@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+/archives/
+/screenshots/
+/dist/
+.vs/
+*.user
+*.suo

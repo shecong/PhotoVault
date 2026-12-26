@@ -1,4 +1,6 @@
-# 光屿相册 1.11.1 源码结构
+# 光屿相册 1.11.4 源码结构
+
+隐私空间由 `PrivateGalleryViewModel` 管理扫描与取消，复用 `GalleryViewModel` 的筛选和 `FolderIndex` 的目录逻辑。每次解锁都会创建独立的 `PrivateDrive` 会话，关闭时取消在途请求。照片墙、撤销记录和二次验证信息不写入普通图库缓存。使用 `dotnet run --project Verification -c Release -- --private` 运行合成数据测试。
 
 WinForms 和 AntdUI 负责显示与交互。主界面通过 INotifyPropertyChanged 观察图库结果，扫描和索引通过事件通知增量变化。ViewModels 和 Services 不持有窗口、控件或对话框。
 

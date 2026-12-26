@@ -14,7 +14,7 @@ sealed class ScanPicker : AppWindow
     public ScanFolder Selected => (ScanFolder)tree.SelectItem!.Tag!;
     public bool Recursive => children.Checked;
 
-    public ScanPicker(string name, Drive drive, bool recursive = true)
+    public ScanPicker(string name, Drive drive, bool recursive = true, string? privateLabel = null)
     {
         this.drive = drive;
         children.Checked = recursive;
@@ -28,12 +28,23 @@ sealed class ScanPicker : AppWindow
         children.CheckedChanged += (_, _) => Describe();
         tree.BeforeExpand += (_, e) => { if (e.Value) Expand(e.Item); };
         var root = Node(name + "  /", drive.Top);
+        var locked = new AntdUI.TreeItem(privateLabel ?? "") { IconSvg = "LockOutlined" };
+        if (privateLabel != null) tree.Items.Add(locked);
         tree.Items.Add(root); tree.Select(root);
         Ui.Btn(this, "取消", "", 208, 442, 107, () => DialogResult = DialogResult.Cancel);
-        Ui.Btn(this, "开始扫描", "SearchOutlined", 320, 442, 170, () =>
+        var start = Ui.Btn(this, "开始扫描", "SearchOutlined", 320, 442, 170, () =>
         {
-            if (tree.SelectItem?.Tag is ScanFolder) DialogResult = DialogResult.OK;
+            if (tree.SelectItem == locked) DialogResult = DialogResult.Retry;
+            else if (tree.SelectItem?.Tag is ScanFolder) DialogResult = DialogResult.OK;
         }, true);
+        tree.SelectChanged += (_, _) =>
+        {
+            bool needsUnlock = tree.SelectItem == locked;
+            children.Visible = !needsUnlock;
+            start.Text = needsUnlock ? "验证并进入" : "开始扫描";
+            start.IconSvg = needsUnlock ? "UnlockOutlined" : "SearchOutlined";
+            if (needsUnlock) label.Text = "需要网盘二级密码，普通扫描不会读取此空间。";
+        };
         probe.Tick += (_, _) =>
         {
             if (pending >= 2) return;
@@ -45,7 +56,12 @@ sealed class ScanPicker : AppWindow
                 break;
             }
         };
-        Shown += (_, _) => { root.Expand = true; Expand(root); probe.Start(); };
+        Shown += (_, _) =>
+        {
+            root.Expand = true;
+            Expand(root);
+            if (drive is not PrivateDrive) probe.Start();
+        };
         FormClosed += (_, _) => { probe.Dispose(); life.Cancel(); };
     }
     static AntdUI.TreeItem Node(string name, ScanFolder folder)
@@ -57,7 +73,7 @@ sealed class ScanPicker : AppWindow
     void Describe()
     {
         label.Text = tree.SelectItem?.Tag is ScanFolder f ?
-            (f.Path.Length == 0 ? (Recursive ? "将扫描整个网盘的普通目录" : "仅扫描根目录") : "扫描范围  /" + f.Path)
+            (f.Path.Length == 0 ? (Recursive ? drive is PrivateDrive ? "将扫描本次解锁的空间" : "将扫描整个网盘的普通目录" : "仅扫描根目录") : "扫描范围  /" + f.Path)
             : "请选择有效的文件夹";
     }
     async Task<FolderListing?> LoadListing(AntdUI.TreeItem node)

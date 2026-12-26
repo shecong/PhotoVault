@@ -7,6 +7,13 @@ namespace PhotoVault;
 sealed partial class PanDrive : Drive
 {
     readonly IPanClient client;
+    readonly CancellationTokenSource accountLife = new();
+    public PrivateDrive CreatePrivate(CancellationToken cloudLife)
+    {
+        var cookie = client.ExportCookie();
+        if (string.IsNullOrWhiteSpace(cookie)) throw new PrivateSpaceException("请先重新扫码登录网盘。");
+        return PrivateDrive.Create(client.Provider, cookie, accountLife.Token, cloudLife);
+    }
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, PanFile> entries = new();
     readonly string[] domains;
     RecentImages thumbnails = new();
@@ -23,8 +30,11 @@ sealed partial class PanDrive : Drive
     {
         this.client = client;
         if (indexScope != null) IndexScope = indexScope;
-        domains = client.Provider == PanProvider.Baidu ? ["baidu.com", "baidupcs.com", "bdstatic.com", "bcebos.com", "baidubce.com"] : ["quark.cn", "uc.cn", "alicdn.com", "aliyuncs.com", "quarkdrive.com", "quarkcdn.com"];
+        domains = MediaDomains(client.Provider);
     }
+    internal static string[] MediaDomains(PanProvider provider) => provider == PanProvider.Baidu
+        ? ["baidu.com", "baidupcs.com", "bdstatic.com", "bcebos.com", "baidubce.com"]
+        : ["quark.cn", "uc.cn", "alicdn.com", "aliyuncs.com", "quarkdrive.com", "quarkcdn.com"];
     internal async Task<bool> LoginExpired(CancellationToken ct)
     {
         try { await client.GetAccountAsync(ct).ConfigureAwait(false); return false; }
@@ -35,6 +45,9 @@ sealed partial class PanDrive : Drive
 
     public override void Dispose()
     {
+        if (accountLife.IsCancellationRequested) return;
+        accountLife.Cancel();
+        accountLife.Dispose();
         thumbnails.Dispose(); originals.Dispose(); client.Dispose(); entries.Clear(); base.Dispose();
     }
     public override void ClearMemory()
@@ -60,6 +73,8 @@ sealed partial class PanDrive : Drive
         await foreach (var file in client.EnumerateAsync(id == Root ? null : entries[id], ct))
         {
             ct.ThrowIfCancellationRequested();
+            if (file.IsDirectory && (client.Provider == PanProvider.Baidu
+                ? file.Path.TrimEnd('/') == BaiduPrivateDrive.HiddenRoot : file.Id == QuarkPrivateDrive.SecretRoot)) continue;
             if (!listing && !file.IsDirectory && !Photo.Supported(file.Name)) continue;
             if (file.IsDirectory || !listing) entries[file.Id] = file;
             if (!listing) restored.TryRemove(file.Id, out _);
